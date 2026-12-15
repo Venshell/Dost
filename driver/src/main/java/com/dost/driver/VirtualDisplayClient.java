@@ -215,7 +215,7 @@ final class VirtualDisplayClient {
                 throw BridgeException.notSent("virtual_probe_dead",
                         "The virtual display probe is not running"
                                 + (deathNote == null ? "." : ": " + deathNote)
-                                + " Call phone_virtual_start to start it.");
+                                + " Call vdisplay_create to start it.");
             }
             long id = nextId.getAndIncrement();
             JSONObject request = new JSONObject(params.toString());
@@ -343,7 +343,7 @@ final class VirtualDisplayClient {
     int[] scaleScreenshotPoint(int x, int y) throws BridgeException {
         if (lastShotImageWidth <= 0 || lastShotImageHeight <= 0) {
             throw BridgeException.notSent("no_screenshot",
-                    "coord_space \"screenshot\" needs a phone_virtual_screenshot taken first.");
+                    "coord_space \"screenshot\" needs a vdisplay_screenshot taken first.");
         }
         return new int[] {
                 (int) Math.round((double) x * lastShotDisplayWidth / lastShotImageWidth),

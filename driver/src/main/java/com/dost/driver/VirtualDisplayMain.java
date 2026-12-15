@@ -320,7 +320,7 @@ public final class VirtualDisplayMain {
                 // coordinates the agent is holding; stop first instead.
                 throw new ProbeException("virtual_already_running",
                         "The virtual display is already running at " + width + "x" + height
-                                + "@" + dpi + ". Call phone_virtual_stop before starting "
+                                + "@" + dpi + ". Call vdisplay_stop before starting "
                                 + "it at " + w + "x" + h + "@" + d + ".",
                         "not_sent");
             }
@@ -543,7 +543,7 @@ public final class VirtualDisplayMain {
         private void requireDisplay() throws ProbeException {
             if (virtualDisplay == null || displayId < 0) {
                 throw new ProbeException("virtual_not_started",
-                        "The virtual display is not running; call phone_virtual_start first.",
+                        "The virtual display is not running; call vdisplay_create first.",
                         "not_sent");
             }
         }

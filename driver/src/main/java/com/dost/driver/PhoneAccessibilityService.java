@@ -1681,7 +1681,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
             if ("screenshot".equals(p.optString("coord_space", "screen"))) {
                 if (shotImageW <= 0 || shotImageH <= 0) {
                     throw BridgeException.notSent("no_screenshot",
-                            "coord_space \"screenshot\" needs a phone_screenshot taken first.");
+                            "coord_space \"screenshot\" needs a mobile_screenshot taken first.");
                 }
                 tx = (int) Math.round((double) x * shotScreenW / shotImageW);
                 ty = (int) Math.round((double) y * shotScreenH / shotImageH);

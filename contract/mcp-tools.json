@@ -1,0 +1,657 @@
+{
+  "id": 1,
+  "jsonrpc": "2.0",
+  "result": {
+    "tools": [
+      {
+        "description": "Phone state: screen_on, is_locked, ime_visible, screen_size, foreground_package, top windows, service health (accessibility_enabled, notification_listener_enabled, battery_optimization_ignored, post_notifications_granted, plus issues[] with code and user_action only when a permission or setup check needs user attention), sensitive_app_active (the foreground app is protected by Sensitive App Guard and cannot be read or touched), screen_lease (present while a client holds the screen lease, with owner, mine, in_flight and expires_in_ms), and last_actions (the 5 most recent inputs with their outcome). Read last_actions after an `unknown` outcome before retrying.",
+        "inputSchema": {
+          "properties": {},
+          "type": "object"
+        },
+        "name": "dost_get_device_state"
+      },
+      {
+        "description": "The current screen as a compact tree, one line per node: [node_id] Class \"text\" desc=\"…\" hint=\"…\" #res_id flags [left,top,right,bottom]. Labels inside a clickable row are folded into that row's line. Password values are never shown. node_ids are valid only until the next tree is returned, and every input tool returns one, so this is rarely needed right after an input.",
+        "inputSchema": {
+          "properties": {
+            "format": {
+              "description": "compact (default) or json (one object per node).",
+              "enum": [
+                "compact",
+                "json"
+              ],
+              "type": "string"
+            },
+            "max_nodes": {
+              "description": "Default 120 (10-300). Over the cap, text-only nodes are dropped first and truncated=true.",
+              "type": "integer"
+            },
+            "only_interactive": {
+              "description": "Default true: interactive or labeled nodes only. false also lists bare containers.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mobile_snapshot"
+      },
+      {
+        "description": "Visual fallback: a JPEG of the screen, for when the tree is empty or not enough (canvas, WebView, images). To click a point seen in the image, pass its image pixel to mobile_click with coord_space:\"screenshot\".",
+        "inputSchema": {
+          "properties": {
+            "max_width": {
+              "description": "Max width in pixels (default 540, max 1080).",
+              "type": "integer"
+            },
+            "quality": {
+              "description": "JPEG quality 30-95 (default 75).",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mobile_screenshot"
+      },
+      {
+        "description": "Click one target, delivered exactly once. Select by node_id (preferred), text (text or description; an exact match wins), res_id, or x/y. When several distinct targets match nothing is clicked: the result is not_sent / ambiguous_selector with candidates[].node_id to choose from. Returns the settled screen with window_changed and app_changed, which describe what the click led to and are not errors.",
+        "inputSchema": {
+          "properties": {
+            "coord_space": {
+              "description": "What x/y are measured in: screen pixels (default) or pixels of the last mobile_screenshot image.",
+              "enum": [
+                "screen",
+                "screenshot"
+              ],
+              "type": "string"
+            },
+            "long_click": {
+              "type": "boolean"
+            },
+            "node_id": {
+              "description": "node_id from the latest tree.",
+              "type": "integer"
+            },
+            "res_id": {
+              "description": "Resource id, short (\"send\") or full (\"pkg:id/send\").",
+              "type": "string"
+            },
+            "return_tree": {
+              "description": "Default true: wait for the screen to settle and return the fresh tree. false returns immediately without one.",
+              "type": "boolean"
+            },
+            "text": {
+              "description": "Visible text or content description. Can be combined with res_id.",
+              "type": "string"
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mobile_click"
+      },
+      {
+        "description": "Set the text of the focused input field, or of node_id (any Unicode text). Existing text is replaced and reported as value_before; append:true adds to it instead. Reports value and value_matches; password fields are typed into but never read back. submit:true then triggers the field's IME action (search/go/send/done), and text may be omitted to submit only. A multiline chat box has no IME action: you get submit_sent:false with submit_reason:\"no_ime_action\", so click the app's send button. With no field focused the result is not_sent / no_focused_field with candidates.",
+        "inputSchema": {
+          "properties": {
+            "append": {
+              "description": "Add to the existing text instead of replacing it.",
+              "type": "boolean"
+            },
+            "node_id": {
+              "description": "Input field from the latest tree. Default: the focused field.",
+              "type": "integer"
+            },
+            "return_tree": {
+              "description": "Default true: wait for the screen to settle and return the fresh tree. false returns immediately without one.",
+              "type": "boolean"
+            },
+            "submit": {
+              "description": "Trigger the field's IME action after typing.",
+              "type": "boolean"
+            },
+            "text": {
+              "description": "Text to enter. Optional when submit is true.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mobile_type"
+      },
+      {
+        "description": "Scroll by direction (\"down\" reveals content further down), optionally inside the scrollable node_id. With until_text it keeps scrolling until that text is visible (found:true, match.node_id), the list ends (reached_end) or max_scrolls / the 12s budget runs out (budget_exhausted); text inside input fields does not count. Or swipe between screen coordinates with x1,y1,x2,y2.",
+        "inputSchema": {
+          "properties": {
+            "direction": {
+              "description": "Default down.",
+              "enum": [
+                "down",
+                "up",
+                "left",
+                "right"
+              ],
+              "type": "string"
+            },
+            "duration_ms": {
+              "description": "Coordinate swipe duration (default 300, max 3000).",
+              "type": "integer"
+            },
+            "exact": {
+              "description": "With until_text: require an exact match (case-insensitive) instead of a substring match. Default false.",
+              "type": "boolean"
+            },
+            "max_scrolls": {
+              "description": "With until_text: default 8, max 25.",
+              "type": "integer"
+            },
+            "node_id": {
+              "description": "Scrollable node from the latest tree. Default: the largest one.",
+              "type": "integer"
+            },
+            "return_tree": {
+              "description": "Default true: wait for the screen to settle and return the fresh tree. false returns immediately without one.",
+              "type": "boolean"
+            },
+            "until_text": {
+              "description": "Stop as soon as this text (or description) is visible.",
+              "type": "string"
+            },
+            "x1": {
+              "description": "Coordinate swipe start x; use with y1, x2, y2 instead of direction.",
+              "type": "integer"
+            },
+            "x2": {
+              "type": "integer"
+            },
+            "y1": {
+              "type": "integer"
+            },
+            "y2": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mobile_swipe"
+      },
+      {
+        "description": "Wait up to timeout_ms until every given condition holds, then return the screen: text is visible, text_gone is no longer visible, package is the foreground app. Set exact:true to require exact (case-insensitive) text matching instead of substring matching. matched:false with budget_exhausted:true means it timed out. Use this instead of polling mobile_snapshot. Text inside input fields does not count.",
+        "inputSchema": {
+          "properties": {
+            "exact": {
+              "description": "Require an exact match (case-insensitive) for text / text_gone instead of a substring match. Default false.",
+              "type": "boolean"
+            },
+            "package": {
+              "description": "Package that must be in the foreground.",
+              "type": "string"
+            },
+            "return_tree": {
+              "description": "Default true. false returns only matched / waited_ms.",
+              "type": "boolean"
+            },
+            "text": {
+              "description": "Text or description that must be visible.",
+              "type": "string"
+            },
+            "text_gone": {
+              "description": "Text or description that must have disappeared.",
+              "type": "string"
+            },
+            "timeout_ms": {
+              "description": "Default 5000, max 10000.",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "wait_for_node"
+      },
+      {
+        "description": "System action: back, home, recents, notifications (open the shade) or wake. wake reports honestly whether the screen came on and cannot unlock a locked phone.",
+        "inputSchema": {
+          "properties": {
+            "action": {
+              "enum": [
+                "back",
+                "home",
+                "recents",
+                "notifications",
+                "wake"
+              ],
+              "type": "string"
+            },
+            "return_tree": {
+              "description": "Default true: wait for the screen to settle and return the fresh tree. false returns immediately without one.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        "name": "mobile_press_button"
+      },
+      {
+        "description": "List installed launchable apps (name and package), optionally filtered by query.",
+        "inputSchema": {
+          "properties": {
+            "query": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mobile_list_apps"
+      },
+      {
+        "description": "Launch an app by package or display name (e.g. \"com.android.chrome\" or \"Chrome\") and wait for it: launched tells whether it reached the foreground. Wakes the screen first; a locked phone gives not_sent / device_locked, several matching apps give ambiguous_app with candidates, and an app covered by Sensitive App Guard gives blocked_app.",
+        "inputSchema": {
+          "properties": {
+            "app": {
+              "type": "string"
+            },
+            "return_tree": {
+              "description": "Default true: wait for the screen to settle and return the fresh tree. false returns immediately without one.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "app"
+          ],
+          "type": "object"
+        },
+        "name": "mobile_open_app"
+      },
+      {
+        "description": "Open an http(s) URL with the phone's default handler and return the resulting screen. App schemes (e.g. geo: or spotify:) need allow_deep_link:true; intent:, file: and content: URLs are always refused.",
+        "inputSchema": {
+          "properties": {
+            "allow_deep_link": {
+              "description": "Allow a non-http(s) app scheme.",
+              "type": "boolean"
+            },
+            "return_tree": {
+              "description": "Default true: wait for the screen to settle and return the fresh tree. false returns immediately without one.",
+              "type": "boolean"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "type": "object"
+        },
+        "name": "dost_open_url"
+      },
+      {
+        "description": "Recent notifications, captured in real time even with the screen off (chat messages included). Replyable ones carry a reply_key bound to that conversation. Notifications from apps covered by Sensitive App Guard are left out.",
+        "inputSchema": {
+          "properties": {
+            "limit": {
+              "description": "Default 30, max 100.",
+              "type": "integer"
+            },
+            "only_replyable": {
+              "type": "boolean"
+            },
+            "package_filter": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "name": "dost_get_notifications"
+      },
+      {
+        "description": "Reply through a notification's inline reply (RemoteInput) without opening the app or the screen. If the reply_key no longer names the same conversation the result is not_sent / notification_changed or notification_gone: read dost_get_notifications again. The same message to the same conversation within 60s is refused (duplicate_suspected) unless allow_duplicate. Pass a unique operation_id so a retry returns the first result instead of sending twice; an id is yours alone and stands for one message, so reusing it for another message gives not_sent / operation_id_conflict. app_acknowledged tells whether the app updated its notification within 2s of delivery.",
+        "inputSchema": {
+          "properties": {
+            "allow_duplicate": {
+              "description": "Send even if this exact message just went to the same conversation.",
+              "type": "boolean"
+            },
+            "message": {
+              "type": "string"
+            },
+            "operation_id": {
+              "description": "Idempotency key chosen by the caller.",
+              "type": "string"
+            },
+            "reply_key": {
+              "description": "From dost_get_notifications.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "reply_key",
+            "message"
+          ],
+          "type": "object"
+        },
+        "name": "dost_reply_notification"
+      },
+      {
+        "description": "Run a shell command on the phone through the optional Shizuku backend (shell uid, no root). Only works when the user enabled Shizuku in Dost Settings and granted permission; otherwise not_sent with shizuku_disabled / shizuku_unavailable / shizuku_permission_denied. Returns exit_code, stdout, stderr (each capped, truncated:true when cut) and timed_out. Pause and Sensitive App Guard still apply. Prefer the dedicated tools when they can do the job; this is for what they cannot reach.",
+        "inputSchema": {
+          "properties": {
+            "command": {
+              "description": "Shell command, run with sh -c.",
+              "type": "string"
+            },
+            "timeout_ms": {
+              "description": "Default 30000, max 120000.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        },
+        "name": "dost_shell"
+      },
+      {
+        "description": "Full UI hierarchy XML from uiautomator through the optional Shizuku backend, for apps whose accessibility tree is empty (mobile_snapshot returns no nodes). Same Shizuku requirements and refusals as dost_shell. Note: uiautomator briefly suspends accessibility services, so wait a few seconds before the next accessibility tool. Returns xml (capped, truncated:true when cut).",
+        "inputSchema": {
+          "properties": {},
+          "type": "object"
+        },
+        "name": "dost_ui_dump"
+      },
+      {
+        "description": "Type text into the currently focused field through the optional Shizuku backend, for when mobile_type fails with no_focused_field. Clipboard paste first (any Unicode), ASCII input-text fallback; method says which ran. Same Shizuku requirements and refusals as dost_shell. Tap the field first so it is focused.",
+        "inputSchema": {
+          "properties": {
+            "text": {
+              "description": "Text to enter.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "name": "dost_input_text"
+      },
+      {
+        "description": "Start the hidden virtual display: a separate screen, apart from the phone's main screen, that apps can run on without disturbing the user. Requires the optional Shizuku backend enabled in Dost Settings. Defaults to the main display's physical size and density (size_source says physical, logical or explicit). Idempotent at the same size; a different size while running is refused until vdisplay_stop. Returns display_id, flag_tier, display_group_id and has_own_focus; tier 1 or group 0 means the display follows the main screen's power state. A probe that died with a display up is restarted once and reported as restarted_after_death with previous_death_note.",
+        "inputSchema": {
+          "properties": {
+            "dpi": {
+              "description": "Virtual display density (default: main display physical density).",
+              "type": "integer"
+            },
+            "height": {
+              "description": "Virtual display height in pixels (default: main display physical height).",
+              "type": "integer"
+            },
+            "width": {
+              "description": "Virtual display width in pixels (default: main display physical width).",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "vdisplay_create"
+      },
+      {
+        "description": "State of the hidden virtual display (separate from the main screen): running, display_id, size, size_source, flag_tier, display_group_id, has_own_focus, frame_count, last frame age, uptime_ms, last_action, idle_ms and idle_timeout_ms (the session auto-stops after about 30 idle minutes), last_death_note / restarted_after_death / last_stop_reason when they happened, plus probe diagnostics. Never starts anything.",
+        "inputSchema": {
+          "properties": {},
+          "type": "object"
+        },
+        "name": "vdisplay_status"
+      },
+      {
+        "description": "Launch an app by package or display name onto the hidden virtual display instead of the main screen, which stays untouched. Common Chinese names resolve app-side (微信, B站, 抖音, Clash, 计算器, 设置 and more; resolved_alias says when one matched). Requires vdisplay_create first and the Shizuku backend. Reports launched_on_display; if the task drifted to another display, drifted_to and the repin attempt are reported. Apps covered by Sensitive App Guard are refused. screenshot_after:true also returns the resulting virtual screen as an image in the same response.",
+        "inputSchema": {
+          "properties": {
+            "app": {
+              "type": "string"
+            },
+            "max_width": {
+              "description": "With screenshot_after: max image width (default 540).",
+              "type": "integer"
+            },
+            "quality": {
+              "description": "With screenshot_after: JPEG quality 30-95 (default 75).",
+              "type": "integer"
+            },
+            "screenshot_after": {
+              "description": "Also return a virtual-display screenshot image after launching.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "app"
+          ],
+          "type": "object"
+        },
+        "name": "vdisplay_open_app"
+      },
+      {
+        "description": "JPEG of the hidden virtual display (separate from the main screen), with display_id, flag_tier, frame_age_ms, is_black, frame_hash and changed_since_last_screenshot in the meta, so an unchanged screen need not be re-read. Click points from this image with vdisplay_click coord_space:\"screenshot\".",
+        "inputSchema": {
+          "properties": {
+            "max_width": {
+              "description": "Max width in pixels (default 540, max 1440).",
+              "type": "integer"
+            },
+            "quality": {
+              "description": "JPEG quality 30-95 (default 75).",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "vdisplay_screenshot"
+      },
+      {
+        "description": "Tap on the hidden virtual display, selected by node_id or text/res_id from vdisplay_tree (preferred when the tree is non-empty), or by x/y in virtual-display pixels (or last vdisplay_screenshot image pixels with coord_space:\"screenshot\"). Several distinct text matches are refused as ambiguous_selector with candidates. The main screen is not touched. Returns visible_packages and foreground_changed. screenshot_after:true also returns the resulting virtual screen as an image in the same response. Requires vdisplay_create first and the Shizuku backend.",
+        "inputSchema": {
+          "properties": {
+            "coord_space": {
+              "description": "What x/y are measured in: virtual-display pixels (default) or pixels of the last vdisplay_screenshot image.",
+              "enum": [
+                "screen",
+                "screenshot"
+              ],
+              "type": "string"
+            },
+            "max_width": {
+              "description": "With screenshot_after: max image width (default 540).",
+              "type": "integer"
+            },
+            "node_id": {
+              "description": "node_id from the latest vdisplay_tree.",
+              "type": "integer"
+            },
+            "quality": {
+              "description": "With screenshot_after: JPEG quality 30-95 (default 75).",
+              "type": "integer"
+            },
+            "res_id": {
+              "description": "Resource id, short (\"send\") or full (\"pkg:id/send\").",
+              "type": "string"
+            },
+            "screenshot_after": {
+              "description": "Also return a virtual-display screenshot image after the tap.",
+              "type": "boolean"
+            },
+            "text": {
+              "description": "Visible text or content description on the virtual display. Can be combined with res_id.",
+              "type": "string"
+            },
+            "x": {
+              "type": "integer"
+            },
+            "y": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "vdisplay_click"
+      },
+      {
+        "description": "Swipe between points on the hidden virtual display, in virtual-display pixels or last-screenshot pixels with coord_space:\"screenshot\". The main screen is not touched. Returns visible_packages and foreground_changed. Requires vdisplay_create first and the Shizuku backend.",
+        "inputSchema": {
+          "properties": {
+            "coord_space": {
+              "description": "What the points are measured in: virtual-display pixels (default) or pixels of the last vdisplay_screenshot image.",
+              "enum": [
+                "screen",
+                "screenshot"
+              ],
+              "type": "string"
+            },
+            "duration_ms": {
+              "description": "Swipe duration (default 300, max 3000).",
+              "type": "integer"
+            },
+            "x1": {
+              "type": "integer"
+            },
+            "x2": {
+              "type": "integer"
+            },
+            "y1": {
+              "type": "integer"
+            },
+            "y2": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "x1",
+            "y1",
+            "x2",
+            "y2"
+          ],
+          "type": "object"
+        },
+        "name": "vdisplay_swipe"
+      },
+      {
+        "description": "Send a key to the hidden virtual display: an Android keycode number or back/home/enter/delete/tab/space. Refused with no_own_focus when the display cannot take key focus, because the key would land on the main screen instead.",
+        "inputSchema": {
+          "properties": {
+            "keycode": {
+              "description": "Android keycode number, or back/home/enter/delete/tab/space."
+            }
+          },
+          "required": [
+            "keycode"
+          ],
+          "type": "object"
+        },
+        "name": "vdisplay_key"
+      },
+      {
+        "description": "Stop the hidden virtual display and its probe process. Apps on it are destroyed with the display. Reports was_visible_packages, the apps that were on it. Works even if the Shizuku backend was switched off after starting.",
+        "inputSchema": {
+          "properties": {},
+          "type": "object"
+        },
+        "name": "vdisplay_stop"
+      },
+      {
+        "description": "Accessibility tree of the hidden virtual display, same compact format as mobile_snapshot, with node_ids scoped to this display's latest tree (click them with vdisplay_click node_id). Cheaper and more precise than a screenshot; apps that expose no tree return node_count 0, so fall back to vdisplay_screenshot. The main screen's tree never includes virtual-display windows, and vice versa. Requires vdisplay_create first and the Shizuku backend.",
+        "inputSchema": {
+          "properties": {
+            "format": {
+              "description": "compact (default) or json (one object per node).",
+              "enum": [
+                "compact",
+                "json"
+              ],
+              "type": "string"
+            },
+            "max_nodes": {
+              "description": "Default 120 (10-300).",
+              "type": "integer"
+            },
+            "only_interactive": {
+              "description": "Default true: interactive or labeled nodes only. false also lists bare containers.",
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "name": "vdisplay_tree"
+      },
+      {
+        "description": "Type text (any Unicode, including Chinese) into the focused field on the hidden virtual display via clipboard paste. The user's previous clipboard is saved and restored around the paste. Refused with no_own_focus when the display cannot take key focus, because the paste would land on the main screen. Tap the field first so it is focused. Requires vdisplay_create first and the Shizuku backend.",
+        "inputSchema": {
+          "properties": {
+            "text": {
+              "description": "Text to enter.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "name": "vdisplay_type"
+      },
+      {
+        "description": "Wait server-side until the hidden virtual display's frame changes (frame-hash polling in the probe, no screenshot transfer), then report changed, elapsed_ms and the new frame_hash / frame_age_ms / is_black. Use instead of polling vdisplay_screenshot while an app loads. baseline_hash defaults to the current frame; pass a frame_hash from an earlier screenshot to wait for any change since then.",
+        "inputSchema": {
+          "properties": {
+            "baseline_hash": {
+              "description": "Frame hash to compare against (default: current frame).",
+              "type": "string"
+            },
+            "timeout_ms": {
+              "description": "Default 5000, max 30000.",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "vdisplay_wait"
+      },
+      {
+        "description": "Set the floating-ball icon shown on the phone while you drive it, from your own avatar art. image_base64 is a PNG/JPEG/WebP (animated WebP ok) or GIF image, up to 2 MiB, applied immediately and kept in app-private storage. state picks which moment it covers: default, idle, working (shown while you act), waking, making or milestone; upload several states to animate the ball through your session. The user can override or clear it in Dost Settings.",
+        "inputSchema": {
+          "properties": {
+            "image_base64": {
+              "description": "Base64-encoded image bytes (PNG/JPEG/WebP/GIF, max 2 MiB).",
+              "type": "string"
+            },
+            "state": {
+              "description": "Which ball state this art covers (default: default).",
+              "enum": [
+                "default",
+                "idle",
+                "working",
+                "waking",
+                "making",
+                "milestone"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "image_base64"
+          ],
+          "type": "object"
+        },
+        "name": "dost_set_floating_icon"
+      }
+    ]
+  }
+}

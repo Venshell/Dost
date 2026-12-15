@@ -1,0 +1,35 @@
+# tool | action | input | screen
+#
+# input:  yes if the tool changes something on the phone. The app takes one
+#         input at a time and keeps the last five in its journal; a token with
+#         read-only scope cannot call one.
+# screen: none, read or control. Anything but none takes the screen lease in
+#         tsfunnel and shows the control indicator on the phone.
+dost_get_device_state | status | no | none
+mobile_snapshot | get_tree | no | read
+mobile_screenshot | screenshot | no | read
+wait_for_node | wait | no | read
+mobile_list_apps | list_apps | no | none
+dost_get_notifications | get_notifications | no | none
+mobile_click | click | yes | control
+mobile_type | type | yes | control
+mobile_swipe | scroll | yes | control
+mobile_press_button | global_action | yes | control
+mobile_open_app | open_app | yes | control
+dost_open_url | open_url | yes | control
+dost_reply_notification | reply_notification | yes | none
+dost_shell | shell | yes | control
+dost_ui_dump | ui_dump | yes | control
+dost_input_text | input_text | yes | control
+vdisplay_create | virtual_start | yes | none
+vdisplay_status | virtual_status | yes | none
+vdisplay_open_app | virtual_open_app | yes | none
+vdisplay_screenshot | virtual_screenshot | yes | none
+vdisplay_click | virtual_click | yes | none
+vdisplay_swipe | virtual_swipe | yes | none
+vdisplay_key | virtual_key | yes | none
+vdisplay_stop | virtual_stop | yes | none
+vdisplay_tree | virtual_tree | yes | none
+vdisplay_type | virtual_type | yes | none
+vdisplay_wait | virtual_wait_for_change | yes | none
+dost_set_floating_icon | set_floating_icon | yes | none

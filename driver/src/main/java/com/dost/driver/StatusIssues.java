@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * What phone_status lists under issues: each permission or setup check that
+ * What dost_get_device_state lists under issues: each permission or setup check that
  * needs the user, with what they have to do about it. Nothing here touches
  * Android; the service asks Android for the four flags.
  */

@@ -6,3 +6,4 @@ driver/src/main/jniLibs/
 *.keystore
 .gradle-home/
 .kotlin/
+tsfunnel/libtsfunnel.so

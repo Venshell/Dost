@@ -1,0 +1,296 @@
+package main
+
+// Custom relay transport (fork-only): the phone dials out over WebSocket to
+// a user-run relay (e.g. https://api.example.top/pod) and serves the exact
+// same HTTP handler Funnel serves, so OAuth, pause and the sensitive-app
+// guard are unchanged. The relay is transport only; the device key
+// authenticates the phone to the relay, and agents still need a paired
+// OAuth token, checked in handleMCP exactly as on the Funnel path.
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+type relayEnvelope struct {
+	Type    string              `json:"type"`
+	ID      string              `json:"id,omitempty"`
+	Method  string              `json:"method,omitempty"`
+	Path    string              `json:"path,omitempty"`
+	Query   string              `json:"query,omitempty"`
+	Status  int                 `json:"status,omitempty"`
+	Headers map[string][]string `json:"headers,omitempty"`
+	Body    string              `json:"body,omitempty"`
+}
+
+type relayConfig struct {
+	base     string // public base, e.g. https://api.example.top/pod
+	wsURL    string
+	deviceID string
+	key      string
+}
+
+func relayConfigFromEnv() (relayConfig, bool) {
+	if os.Getenv("RELAY_ENABLED") != "1" {
+		return relayConfig{}, false
+	}
+	base := strings.TrimSuffix(strings.TrimSpace(os.Getenv("RELAY_BASE")), "/")
+	id := strings.TrimSpace(os.Getenv("RELAY_DEVICE_ID"))
+	key := os.Getenv("RELAY_DEVICE_KEY")
+	u, err := url.Parse(base)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
+		id == "" || len(key) < 24 {
+		emit("RELAY_ERROR=invalid relay configuration")
+		return relayConfig{}, false
+	}
+	ws := *u
+	if u.Scheme == "https" {
+		ws.Scheme = "wss"
+	} else {
+		ws.Scheme = "ws"
+	}
+	ws.Path = strings.TrimSuffix(u.Path, "/") + "/_ws"
+	return relayConfig{base: base, wsURL: ws.String(), deviceID: id, key: key}, true
+}
+
+// publicBase is what OAuth metadata advertises for relay requests.
+func (c relayConfig) publicBase() string { return c.base + "/" + c.deviceID }
+
+type relayBaseKey struct{}
+
+// baseURLFor returns the per-request public base (relay) when present.
+func baseURLFor(r *http.Request) string {
+	if r != nil {
+		if v, ok := r.Context().Value(relayBaseKey{}).(string); ok && v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func (a *App) runRelay(ctx context.Context, cfg relayConfig) {
+	backoff := 2 * time.Second
+	for {
+		err := a.relaySession(ctx, cfg)
+		if ctx.Err() != nil {
+			return
+		}
+		// Never log the key or the full URL path beyond the host.
+		log.Printf("[relay] disconnected: %v", err)
+		emit("RELAY_DISCONNECTED")
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		if backoff *= 2; backoff > 60*time.Second {
+			backoff = 60 * time.Second
+		}
+	}
+}
+
+func (a *App) relaySession(ctx context.Context, cfg relayConfig) error {
+	dialCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ws, _, err := websocket.Dial(dialCtx, cfg.wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{
+			"Authorization": {"Bearer " + cfg.key},
+			"X-Pod-Device":  {cfg.deviceID},
+		},
+	})
+	cancel()
+	if err != nil {
+		return err
+	}
+	defer ws.Close(websocket.StatusNormalClosure, "")
+	ws.SetReadLimit(16 << 20)
+	emit("RELAY_CONNECTED=%s", cfg.publicBase())
+	log.Printf("[relay] connected, public base %s", cfg.publicBase())
+
+	sess := &relaySession{app: a, cfg: cfg, ws: ws, cancels: map[string]context.CancelFunc{}}
+	pingCtx, pingCancel := context.WithCancel(ctx)
+	defer pingCancel()
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-pingCtx.Done():
+				return
+			case <-t.C:
+				pctx, c := context.WithTimeout(pingCtx, 10*time.Second)
+				err := ws.Ping(pctx)
+				c()
+				if err != nil {
+					_ = ws.Close(websocket.StatusAbnormalClosure, "")
+					return
+				}
+			}
+		}
+	}()
+	for {
+		_, data, err := ws.Read(ctx)
+		if err != nil {
+			sess.cancelAll()
+			return err
+		}
+		var env relayEnvelope
+		if json.Unmarshal(data, &env) != nil {
+			continue
+		}
+		switch env.Type {
+		case "req":
+			go sess.serve(ctx, env)
+		case "cancel":
+			sess.cancel(env.ID)
+		}
+	}
+}
+
+type relaySession struct {
+	app     *App
+	cfg     relayConfig
+	ws      *websocket.Conn
+	writeMu sync.Mutex
+	mu      sync.Mutex
+	cancels map[string]context.CancelFunc
+}
+
+func (s *relaySession) send(ctx context.Context, env relayEnvelope) error {
+	data, err := json.Marshal(env)
+	if err != nil {
+		return err
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return s.ws.Write(wctx, websocket.MessageText, data)
+}
+
+func (s *relaySession) cancel(id string) {
+	s.mu.Lock()
+	c := s.cancels[id]
+	s.mu.Unlock()
+	if c != nil {
+		c()
+	}
+}
+
+func (s *relaySession) cancelAll() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.cancels {
+		c()
+	}
+}
+
+// relayResponseWriter streams status/headers/body back over the socket.
+type relayResponseWriter struct {
+	sess   *relaySession
+	ctx    context.Context
+	id     string
+	header http.Header
+	wrote  bool
+}
+
+func (w *relayResponseWriter) Header() http.Header { return w.header }
+
+func (w *relayResponseWriter) WriteHeader(status int) {
+	if w.wrote {
+		return
+	}
+	w.wrote = true
+	headers := map[string][]string{}
+	for k, vs := range w.header {
+		headers[k] = append([]string{}, vs...)
+	}
+	_ = w.sess.send(w.ctx, relayEnvelope{Type: "resp_head", ID: w.id, Status: status, Headers: headers})
+}
+
+func (w *relayResponseWriter) Write(p []byte) (int, error) {
+	if !w.wrote {
+		w.WriteHeader(http.StatusOK)
+	}
+	total := len(p)
+	for len(p) > 0 {
+		n := min(len(p), 32<<10)
+		if err := w.sess.send(w.ctx, relayEnvelope{
+			Type: "resp_chunk", ID: w.id,
+			Body: base64.StdEncoding.EncodeToString(p[:n]),
+		}); err != nil {
+			return 0, err
+		}
+		p = p[n:]
+	}
+	return total, nil
+}
+
+func (w *relayResponseWriter) Flush() {
+	if !w.wrote {
+		w.WriteHeader(http.StatusOK)
+	}
+}
+
+func (s *relaySession) serve(parent context.Context, env relayEnvelope) {
+	ctx, cancel := context.WithCancel(parent)
+	s.mu.Lock()
+	s.cancels[env.ID] = cancel
+	s.mu.Unlock()
+	defer func() {
+		cancel()
+		s.mu.Lock()
+		delete(s.cancels, env.ID)
+		s.mu.Unlock()
+	}()
+
+	body, err := base64.StdEncoding.DecodeString(env.Body)
+	if err != nil {
+		_ = s.send(ctx, relayEnvelope{Type: "resp_err", ID: env.ID})
+		return
+	}
+	path := env.Path
+	if path == "" {
+		path = "/"
+	}
+	u := &url.URL{Path: path, RawQuery: env.Query}
+	req, err := http.NewRequestWithContext(ctx, env.Method, u.String(), bytes.NewReader(body))
+	if err != nil {
+		_ = s.send(ctx, relayEnvelope{Type: "resp_err", ID: env.ID})
+		return
+	}
+	for k, vs := range env.Headers {
+		// The relay strips its own headers; strip again so a relay can
+		// never inject a device header into the app handler.
+		if strings.EqualFold(k, "X-Pod-Device") {
+			continue
+		}
+		for _, v := range vs {
+			req.Header.Add(k, v)
+		}
+	}
+	req.ContentLength = int64(len(body))
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	if bu, err := url.Parse(s.cfg.base); err == nil {
+		req.Host = bu.Host
+	}
+	req = req.WithContext(context.WithValue(ctx, relayBaseKey{}, s.cfg.publicBase()))
+
+	rw := &relayResponseWriter{sess: s, ctx: ctx, id: env.ID, header: http.Header{}}
+	s.app.ServeHTTP(rw, req)
+	if !rw.wrote {
+		rw.WriteHeader(http.StatusOK)
+	}
+	_ = s.send(parent, relayEnvelope{Type: "resp_end", ID: env.ID})
+}

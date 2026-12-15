@@ -361,7 +361,7 @@ public final class AgentOverlay {
     }
 
     /**
-     * Blanks the overlay while phone_screenshot captures, so the agent sees the
+     * Blanks the overlay while mobile_screenshot captures, so the agent sees the
      * app screen without the glow, the label or the cursor.
      */
     public void suppressForScreenshot(boolean suppress) {

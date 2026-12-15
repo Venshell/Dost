@@ -33,9 +33,9 @@ import javax.crypto.spec.SecretKeySpec;
  * and never sends a request to a peer that has not first proved it holds it:
  *
  * <pre>
- * key      = SHA-256("droidpod-local-link-v1\n" + secret), used with AES-256-GCM
- * (the droidpod- label strings are wire-protocol constants shared with the
- * tsfunnel binary from upstream DroidPod; renaming them breaks the link)
+ * key      = SHA-256("dost-local-link-v1\n" + secret), used with AES-256-GCM
+ * (wire-protocol constants shared with the tsfunnel binary;
+ * both sides must rename together)
  * sealed   = 12-byte nonce || GCM ciphertext and tag
  *
  * hello    POST /link/hello with X-Link-Nonce: random hex
@@ -63,7 +63,7 @@ final class LocalLink {
     static final int MAX_ANSWER_BYTES = 32 << 20;
     static final int MAX_SEEN = 1 << 16;
 
-    private static final String KEY_LABEL = "droidpod-local-link-v1\n";
+    private static final String KEY_LABEL = "dost-local-link-v1\n";
     private static final int NONCE_BYTES = 12;
     private static final int TAG_BYTES = 16;
     private static final int MAX_HEADER_BYTES = 32768;
@@ -127,7 +127,7 @@ final class LocalLink {
     static String eventTag(String secret) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] sum = md.digest(("droidpod-event-tag-v1\n" + secret).getBytes(StandardCharsets.UTF_8));
+            byte[] sum = md.digest(("dost-event-tag-v1\n" + secret).getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder(32);
             for (int i = 0; i < 16; i++) {
                 sb.append(Character.forDigit((sum[i] >> 4) & 0xf, 16)).append(Character.forDigit(sum[i] & 0xf, 16));

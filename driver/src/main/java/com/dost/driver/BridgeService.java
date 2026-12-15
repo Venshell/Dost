@@ -151,7 +151,7 @@ public class BridgeService extends Service {
 
     /**
      * Reads Android's current Battery Saver and Data Saver flags. They are
-     * reported in phone_status for reference only: a foreground service is
+     * reported in dost_get_device_state for reference only: a foreground service is
      * exempt from Data Saver, and the battery optimization exemption also keeps
      * Battery Saver's network restriction off Dost (verified on device), so
      * neither one raises an alert. A missing battery exemption has its own.

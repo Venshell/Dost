@@ -64,7 +64,9 @@ use is always visibly indicated, and the physical emergency stop always works.
 ## Credits
 
 Built on the skeleton of [DroidPod](https://github.com/HyunSeob/droidpod) by
-HyunSeob (MIT) — thank you. Design references: mobile-mcp, phone-agent,
+HyunSeob (MIT) — thank you. The `tsfunnel/` Go tunnel (Tailscale Funnel +
+OAuth + MCP front door) is likewise derived from DroidPod under MIT and
+rebuilt from source in CI; no prebuilt binaries are shipped in this repo. Design references: mobile-mcp, phone-agent,
 Familiar, DroidClaw, MaaMeow. Not affiliated with OpenAI or its Dots agent.
 
 ## License

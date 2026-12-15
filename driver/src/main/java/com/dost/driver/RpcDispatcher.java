@@ -599,7 +599,7 @@ final class RpcDispatcher {
     }
 
     /**
-     * phone_set_floating_icon: the connected agent uploads its own avatar
+     * dost_set_floating_icon: the connected agent uploads its own avatar
      * art (static or animated) for the floating ball, per state. Stored in
      * app-private storage and applied immediately; the Settings picker
      * writes the same files, so both paths coexist. Pause and scope are
@@ -715,7 +715,7 @@ final class RpcDispatcher {
                 boolean explicit = p.has("width") || p.has("height") || p.has("dpi");
                 // Missing dimensions mean "whatever is running, or the main
                 // display's size": filling them from the live session makes
-                // a bare phone_virtual_start idempotent at any size.
+                // a bare vdisplay_create idempotent at any size.
                 if (!p.has("width") || !p.has("height") || !p.has("dpi")) {
                     JSONObject current = client.request("status", new JSONObject(), 10_000);
                     if (current.optBoolean("running", false)) {
@@ -1018,7 +1018,7 @@ final class RpcDispatcher {
     /**
      * One virtual-display point in display pixels. coord_space
      * "screenshot" takes pixels of the last virtual screenshot image and
-     * scales them, matching phone_click's convention on the main screen.
+     * scales them, matching mobile_click's convention on the main screen.
      */
     private int[] virtualPoint(VirtualDisplayClient client, JSONObject p,
             String xKey, String yKey) throws Exception {

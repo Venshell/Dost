@@ -83,9 +83,9 @@ final class TsSupervisor {
                         env.remove("RELAY_DEVICE_KEY");
                     }
                     // The kill switch has to hold across every restart of the child.
-                    // DROIDPOD_PAUSED is read by the tsfunnel binary (upstream name).
-                    if (Prefs.isPaused(svc)) env.put("DROIDPOD_PAUSED", "1");
-                    else env.remove("DROIDPOD_PAUSED");
+                    // DOST_PAUSED is read by the tsfunnel binary.
+                    if (Prefs.isPaused(svc)) env.put("DOST_PAUSED", "1");
+                    else env.remove("DOST_PAUSED");
                     env.put("HOME", svc.getFilesDir().getAbsolutePath());
                     env.put("TMPDIR", svc.getCacheDir().getAbsolutePath());
                     NetworkSnapshot netSnap = snapshotActiveNetwork(svc);

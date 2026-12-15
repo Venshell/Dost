@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Venshell/dost",
+  "title": "Dost",
+  "description": "Your agent's friend on the phone. It does stuff: read screens, operate apps, reply to alerts over MCP.",
+  "version": "0.1.0",
+  "repository": { "url": "https://github.com/Venshell/Dost", "source": "github" },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{hostname}.{tailnet}.ts.net/mcp",
+      "variables": {
+        "hostname": {
+          "description": "Tailscale device hostname shown in the Dost Android app",
+          "format": "string",
+          "isRequired": true,
+          "placeholder": "dost"
+        }
+      }
+    }
+  ]
+}
