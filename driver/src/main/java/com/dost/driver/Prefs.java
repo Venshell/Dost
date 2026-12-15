@@ -1,0 +1,442 @@
+package com.dost.driver;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.util.Log;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * What the user has set, as it is kept in SharedPreferences, and the values
+ * among it that must never be read off DroidPod's own screen.
+ */
+final class Prefs {
+    private static final String TAG = "DroidPod";
+
+    public static final String PREFS = "droidpod_prefs";
+    public static final String KEY_HOSTNAME = "ts_hostname";
+    public static final String KEY_AUTHKEY = "ts_authkey";
+    public static final String KEY_PAIRING_CODE = "pairing_code";
+    /** Kill switch: while true, nothing remote reaches the phone. Survives restarts. */
+    public static final String KEY_PAUSED = "paused";
+    /** Sensitive App Guard, on unless the user turns it off. */
+    public static final String KEY_SENSITIVE_GUARD = "sensitive_guard";
+    /** On-screen edge glow, status label and agent cursor while an agent controls the phone, on by default. */
+    public static final String KEY_SHOW_OVERLAY = "show_overlay";
+    private static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
+    /** Optional Shizuku shell backend, off unless the user enables it in Settings. */
+    public static final String KEY_SHIZUKU_ENABLED = "shizuku_enabled";
+    /**
+     * Permission tier chosen on the setup page / in Settings: 1 accessibility
+     * only (upstream behaviour), 2 Shizuku, 3 root. Tier >= 2 implies the
+     * Shizuku backend switch; the switch itself stays the runtime gate so
+     * existing pairings and the requireReady checks keep working unchanged.
+     */
+    public static final String KEY_PERMISSION_TIER = "permission_tier";
+    /** Approval-card mode: ask (default), delegate, or full. See ApprovalGate. */
+    public static final String KEY_APPROVAL_MODE = "approval_mode";
+    public static final String APPROVAL_ASK = "ask";
+    public static final String APPROVAL_DELEGATE = "delegate";
+    public static final String APPROVAL_FULL = "full";
+    /** Floating ball: diameter in dp, opacity 30..100, always-show vs active-only. */
+    public static final String KEY_BALL_SIZE_DP = "ball_size_dp";
+    public static final String KEY_BALL_ALPHA = "ball_alpha";
+    public static final String KEY_BALL_ALWAYS = "ball_always";
+    /** User-picked ball icon file name inside filesDir/ball/, empty = neutral default. */
+    public static final String KEY_BALL_ICON = "ball_icon";
+    /** Settings-picked icon wins over agent uploads until restored to default. */
+    public static final String KEY_BALL_ICON_MANUAL = "ball_icon_manual";
+    /** How the MCP endpoint is served: {@link #MODE_FUNNEL} (default) or {@link #MODE_TAILNET}. */
+    public static final String KEY_NETWORK_MODE = "network_mode";
+    public static final String MODE_FUNNEL = "funnel";
+    public static final String MODE_TAILNET = "tailnet";
+    /** Where new notifications are pushed. Empty means the webhook is off. */
+    public static final String KEY_WEBHOOK_URL = "webhook_url";
+    /** Optional HMAC-SHA256 signing secret for webhook bodies. */
+    public static final String KEY_WEBHOOK_SECRET = "webhook_secret";
+    /** Optional comma-separated package filter; empty pushes every app the guard allows. */
+    public static final String KEY_WEBHOOK_PACKAGES = "webhook_packages";
+    /**
+     * Custom relay transport (fork-only): the phone dials out over WebSocket
+     * to a user-run relay instead of (or alongside) Tailscale Funnel. The
+     * device id and key are generated here; the key is a transport-layer
+     * credential only and is redacted from DroidPod's own screen like the
+     * webhook secret. OAuth pairing is unchanged.
+     */
+    public static final String KEY_RELAY_ENABLED = "relay_enabled";
+    public static final String KEY_RELAY_BASE = "relay_base";
+    public static final String KEY_RELAY_DEVICE_ID = "relay_device_id";
+    public static final String KEY_RELAY_DEVICE_KEY = "relay_device_key";
+    /** Built-in expression ball (fallback layer 3): body shape and colour. */
+    public static final String KEY_BALL_SHAPE = "ball_shape";
+    public static final String KEY_BALL_COLOR = "ball_color";
+    public static final String BALL_SHAPE_ROUND = "round";
+    public static final String BALL_SHAPE_SQUIRCLE = "squircle";
+    public static final String BALL_SHAPE_BLOB = "blob";
+    public static final String DEFAULT_HOSTNAME = "droidpod";
+    /** Set by MainActivity once the initial 5-step setup has completed at least once. */
+    public static final String KEY_SETUP_COMPLETED = "setup_completed_once";
+    static final String KEY_LAST_EXIT_TS = "last_seen_exit_ts";
+    private static volatile Pattern pairingCodePattern;
+    /** The saved webhook URL and signing secret, blanked out of DroidPod's own screen like the code. */
+    private static volatile String[] webhookRedactions = new String[0];
+
+    /** The 6-digit code a client must enter on the OAuth consent page. Created on first use. */
+    public static String getPairingCode(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        synchronized (Prefs.class) {
+            String code = sp.getString(KEY_PAIRING_CODE, "");
+            if (code.length() != 6) {
+                code = newPairingCode();
+                sp.edit().putString(KEY_PAIRING_CODE, code).apply();
+            }
+            rememberForRedaction(code);
+            return code;
+        }
+    }
+
+    /** Replaces the pairing code. tsfunnel reads it per approval, so this needs no restart. */
+    public static String rotatePairingCode(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        synchronized (Prefs.class) {
+            String code = newPairingCode();
+            sp.edit().putString(KEY_PAIRING_CODE, code).apply();
+            rememberForRedaction(code);
+            return code;
+        }
+    }
+
+    private static String newPairingCode() {
+        return String.format(Locale.US, "%06d", new SecureRandom().nextInt(1_000_000));
+    }
+
+    /**
+     * Every caller that can put the code on screen gets it from the two
+     * methods above, so the pattern is always in place before the code is.
+     */
+    private static void rememberForRedaction(String code) {
+        StringBuilder re = new StringBuilder();
+        for (int i = 0; i < code.length(); i++) {
+            // Digits may be grouped or spaced out on screen ("123 456").
+            if (i > 0) re.append("[\\s\\p{Z}\\p{Pd}._]*");
+            re.append(code.charAt(i));
+        }
+        pairingCodePattern = Pattern.compile(re.toString());
+    }
+
+    /**
+     * Blanks the pairing code out of text read from DroidPod's own screen. A
+     * remote client that could read the code could pass it on and let someone
+     * else pair, so no tool result may ever contain it.
+     */
+    public static String redactPairingCode(String s) {
+        Pattern p = pairingCodePattern;
+        if (p == null || s == null || s.isEmpty()) return s;
+        return p.matcher(s).replaceAll("[hidden]");
+    }
+
+    /**
+     * Everything that must not be read off DroidPod's own screen: the pairing
+     * code, and the webhook URL and signing secret. A webhook URL often carries
+     * a token of its own, and the secret lets its holder forge deliveries.
+     */
+    public static String redactOwnSecrets(String s) {
+        if (s == null || s.isEmpty()) return s;
+        for (String secret : webhookRedactions) {
+            if (s.contains(secret)) s = s.replace(secret, "[hidden]");
+        }
+        return redactPairingCode(redactRelayKey(s));
+    }
+
+    public static String networkMode(Context ctx) {
+        String mode = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_NETWORK_MODE, MODE_FUNNEL);
+        return MODE_TAILNET.equals(mode) ? MODE_TAILNET : MODE_FUNNEL;
+    }
+
+    public static boolean isPaused(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PAUSED, false);
+    }
+
+    public static boolean sensitiveGuardEnabled(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SENSITIVE_GUARD, true);
+    }
+
+    public static void setSensitiveGuard(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SENSITIVE_GUARD, enabled).apply();
+        Log.i(TAG, "sensitive_guard=" + enabled);
+    }
+
+    public static boolean showOverlayEnabled(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SHOW_OVERLAY, true);
+    }
+
+    public static void setShowOverlay(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SHOW_OVERLAY, enabled).apply();
+        Log.i(TAG, "show_overlay=" + enabled);
+        if (!enabled) PhoneAccessibilityService.hideOverlayNow();
+    }
+
+    public static boolean shizukuEnabled(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SHIZUKU_ENABLED, false);
+    }
+
+    public static void setShizukuEnabled(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SHIZUKU_ENABLED, enabled).apply();
+        Log.i(TAG, "shizuku_enabled=" + enabled);
+    }
+
+    /** 1, 2 or 3; defaults from the legacy Shizuku switch so old installs keep their tier. */
+    public static int permissionTier(Context ctx) {
+        int tier = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_PERMISSION_TIER, 0);
+        if (tier < 1 || tier > 3) return shizukuEnabled(ctx) ? 2 : 1;
+        return tier;
+    }
+
+    /**
+     * Records the tier and keeps the legacy switch in sync (tier >= 2 turns
+     * the backend on). Downgrading never tears down a running virtual
+     * display; it only stops new privileged sessions from starting.
+     */
+    public static void setPermissionTier(Context ctx, int tier) {
+        int clamped = Math.max(1, Math.min(3, tier));
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_PERMISSION_TIER, clamped).apply();
+        setShizukuEnabled(ctx, clamped >= 2);
+        Log.i(TAG, "permission_tier=" + clamped);
+    }
+
+    public static String approvalMode(Context ctx) {
+        String mode = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_APPROVAL_MODE, APPROVAL_ASK);
+        return APPROVAL_DELEGATE.equals(mode) || APPROVAL_FULL.equals(mode)
+                ? mode : APPROVAL_ASK;
+    }
+
+    public static void setApprovalMode(Context ctx, String mode) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_APPROVAL_MODE, mode).apply();
+        Log.i(TAG, "approval_mode=" + mode);
+    }
+
+    public static int ballSizeDp(Context ctx) {
+        return Math.max(40, Math.min(96, ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_BALL_SIZE_DP, 56)));
+    }
+
+    public static void setBallSizeDp(Context ctx, int dp) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_BALL_SIZE_DP, Math.max(40, Math.min(96, dp))).apply();
+    }
+
+    public static int ballAlphaPercent(Context ctx) {
+        return Math.max(30, Math.min(100, ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_BALL_ALPHA, 100)));
+    }
+
+    public static void setBallAlphaPercent(Context ctx, int percent) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_BALL_ALPHA, Math.max(30, Math.min(100, percent))).apply();
+    }
+
+    public static boolean ballAlwaysShow(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_BALL_ALWAYS, false);
+    }
+
+    public static void setBallAlwaysShow(Context ctx, boolean always) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_BALL_ALWAYS, always).apply();
+    }
+
+    public static String ballIconName(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_BALL_ICON, "");
+    }
+
+    public static void setBallIconName(Context ctx, String name) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_BALL_ICON, name == null ? "" : name).apply();
+    }
+
+    public static boolean ballIconManual(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_BALL_ICON_MANUAL, false);
+    }
+
+    public static void setBallIconManual(Context ctx, boolean manual) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_BALL_ICON_MANUAL, manual).apply();
+    }
+
+    static boolean keepScreenOn(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_KEEP_SCREEN_ON, true);
+    }
+
+    static void setKeepScreenOn(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_KEEP_SCREEN_ON, enabled).apply();
+        if (!enabled) PhoneAccessibilityService.releaseScreenHold();
+    }
+
+    public static String webhookUrl(Context ctx) {
+        return webhookPref(ctx, KEY_WEBHOOK_URL);
+    }
+
+    public static String webhookSecret(Context ctx) {
+        return webhookPref(ctx, KEY_WEBHOOK_SECRET);
+    }
+
+    public static String webhookPackages(Context ctx) {
+        return webhookPref(ctx, KEY_WEBHOOK_PACKAGES);
+    }
+
+    /** Every read refreshes the redaction list, so it is in place before a value can reach the screen. */
+    private static String webhookPref(Context ctx, String key) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        rememberWebhookForRedaction(sp.getString(KEY_WEBHOOK_URL, ""), sp.getString(KEY_WEBHOOK_SECRET, ""));
+        return sp.getString(key, "");
+    }
+
+    private static void rememberWebhookForRedaction(String url, String secret) {
+        List<String> out = new ArrayList<>();
+        // Anything shorter would blank ordinary words out of the tree.
+        if (url.length() >= 4) out.add(url);
+        if (secret.length() >= 4) out.add(secret);
+        webhookRedactions = out.toArray(new String[0]);
+    }
+
+    /** Whether url is something the webhook can be pointed at. The real checks run in tsfunnel. */
+    public static boolean looksLikeWebhookUrl(String url) {
+        Uri u = Uri.parse(url);
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.US);
+        return ("http".equals(scheme) || "https".equals(scheme)) && u.getHost() != null && !u.getHost().isEmpty();
+    }
+
+    public static void saveWebhook(Context ctx, String url, String secret, String packages) {
+        StringBuilder filter = new StringBuilder();
+        for (String pkg : packages.split("[,\\s]+")) {
+            if (pkg.isEmpty()) continue;
+            if (filter.length() > 0) filter.append(", ");
+            filter.append(pkg);
+        }
+        rememberWebhookForRedaction(url, secret);
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_WEBHOOK_URL, url)
+                .putString(KEY_WEBHOOK_SECRET, secret)
+                .putString(KEY_WEBHOOK_PACKAGES, filter.toString())
+                .commit();
+        BridgeState.update(bs -> {
+            bs.webhookLast = "";
+            bs.webhookLastOk = true;
+        });
+        // Never the URL or the secret: logcat is readable over adb.
+        Log.i(TAG, "webhook " + (url.isEmpty() ? "off" : "saved") + " signed=" + !secret.isEmpty()
+                + " filtered=" + (filter.length() > 0));
+    }
+
+    public static boolean relayEnabled(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_RELAY_ENABLED, false);
+    }
+
+    public static String relayBase(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_RELAY_BASE, "");
+    }
+
+    /** Random device id, created on first use; part of the public MCP URL. */
+    public static String relayDeviceId(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        synchronized (Prefs.class) {
+            String id = sp.getString(KEY_RELAY_DEVICE_ID, "");
+            if (id.length() < 16) {
+                id = randomToken(12);
+                sp.edit().putString(KEY_RELAY_DEVICE_ID, id).apply();
+            }
+            return id;
+        }
+    }
+
+    /** Transport-layer device key, created on first use; never logged. */
+    public static String relayDeviceKey(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        synchronized (Prefs.class) {
+            String key = sp.getString(KEY_RELAY_DEVICE_KEY, "");
+            if (key.length() < 24) {
+                key = randomToken(32);
+                sp.edit().putString(KEY_RELAY_DEVICE_KEY, key).apply();
+            }
+            rememberRelayKeyForRedaction(key);
+            return key;
+        }
+    }
+
+    /** New device key; the relay still holds the old hash, so the device id
+     *  rotates with it and the MCP URL changes. */
+    public static void resetRelayDevice(Context ctx) {
+        synchronized (Prefs.class) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_RELAY_DEVICE_ID, randomToken(12))
+                    .putString(KEY_RELAY_DEVICE_KEY, randomToken(32))
+                    .apply();
+        }
+    }
+
+    public static void saveRelay(Context ctx, boolean enabled, String base) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_RELAY_ENABLED, enabled)
+                .putString(KEY_RELAY_BASE, base)
+                .commit();
+        Log.i(TAG, "relay " + (enabled ? "on" : "off"));
+    }
+
+    private static volatile String relayKeyRedaction = "";
+
+    private static void rememberRelayKeyForRedaction(String key) {
+        if (key != null && key.length() >= 8) relayKeyRedaction = key;
+    }
+
+    static String redactRelayKey(String s) {
+        String key = relayKeyRedaction;
+        if (s == null || key.isEmpty()) return s;
+        return s.contains(key) ? s.replace(key, "[hidden]") : s;
+    }
+
+    private static String randomToken(int bytes) {
+        byte[] b = new byte[bytes];
+        new SecureRandom().nextBytes(b);
+        return android.util.Base64.encodeToString(b,
+                android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP
+                        | android.util.Base64.NO_PADDING);
+    }
+
+    public static String ballShape(Context ctx) {
+        String s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_BALL_SHAPE, BALL_SHAPE_ROUND);
+        return BALL_SHAPE_SQUIRCLE.equals(s) || BALL_SHAPE_BLOB.equals(s)
+                ? s : BALL_SHAPE_ROUND;
+    }
+
+    public static void setBallShape(Context ctx, String shape) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_BALL_SHAPE, shape).apply();
+    }
+
+    /** ARGB body colour of the built-in expression ball. */
+    public static int ballColor(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_BALL_COLOR, 0xFF0A0A0C);
+    }
+
+    public static void setBallColor(Context ctx, int argb) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_BALL_COLOR, argb).apply();
+    }
+
+    private Prefs() {
+    }
+}

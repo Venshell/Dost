@@ -2,9 +2,10 @@
 
 **Dost — your agent's friend on the phone. It does stuff.**
 
-Dost (दोस्त, "friend" in Hindi/Urdu; also read as *do sth.*) is an open-source
-phone body for personal agents. It is not another agent. It is the hands, eyes,
-and guardrails that any personal agent can reuse over MCP.
+Dost (दोस्त, "friend" in Hindi/Urdu) is an open-source phone body for
+personal agents. Read it the other way and it is also an instruction:
+**do sth.** — do something. A friend who does things: not another agent,
+but the hands, eyes, and guardrails any personal agent can reuse over MCP.
 
 > Status: v0.1 in active development. Requirements are frozen; the four-layer
 > refactor is underway on top of a proven fork skeleton.

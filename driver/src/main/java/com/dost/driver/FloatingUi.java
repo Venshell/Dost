@@ -1,0 +1,1312 @@
+package com.dost.driver;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.ImageDecoder;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewOutlineProvider;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.io.File;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Touchable floating UI in TYPE_ACCESSIBILITY_OVERLAY windows (the same
+ * overlay type AgentOverlay uses; no SYSTEM_ALERT_WINDOW): a customizable
+ * ball, a virtual-display preview mini-window, and the bottom approval
+ * card. The ball icon is user/agent supplied (static or animated image in
+ * app-private storage); the shipped default is a neutral dot, no character
+ * art is bundled. Preview windows are keyed by display_id so a second
+ * virtual display only needs its cap raised, not a rewrite.
+ */
+final class FloatingUi {
+    private static final String TAG = "DroidPod";
+    static final String BALL_DIR = "ball";
+    /** Icon states an agent may upload; the ball picks working/idle/default live. */
+    static final String[] ICON_STATES =
+            {"default", "idle", "working", "waking", "making", "milestone"};
+
+    private final AccessibilityService service;
+    private final WindowManager wm;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService bg = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "droidpod-floating");
+        t.setDaemon(true);
+        return t;
+    });
+    private final Map<Integer, PreviewWindow> previews = new ConcurrentHashMap<>();
+
+    private FrameLayout ballView;
+    private ImageView ballIcon;
+    private ExpressionBallView ballFace;
+    private OutlineView ballOutline;
+    private WindowManager.LayoutParams ballLp;
+    private boolean ballShown;
+    private boolean destroyed;
+    private boolean suppressedForScreenshot;
+    private volatile long lastAgentActionAtMs;
+    private volatile String lastActionLabel = "";
+    private String shownIconKey = "";
+    // Background-contrast state: sampled main-screen colour around the ball
+    // picks a light or dark body so the ball never blends into the app
+    // behind it. Hysteresis + colour lerp keep switches from flickering.
+    private volatile boolean bgDark;
+    private volatile boolean bgKnown;
+    private volatile boolean sampling;
+    private long lastSampleAt;
+    private int lastSampleX = Integer.MIN_VALUE;
+    private int lastSampleY = Integer.MIN_VALUE;
+    private long ballSettledAt;
+
+    FloatingUi(AccessibilityService service) {
+        this.service = service;
+        this.wm = (WindowManager) service.getSystemService(Context.WINDOW_SERVICE);
+    }
+
+    void start() {
+        ui.post(this::tick);
+    }
+
+    void destroy() {
+        destroyed = true;
+        ui.removeCallbacksAndMessages(null);
+        hideBall();
+        for (PreviewWindow p : previews.values()) p.hide();
+        previews.clear();
+        ApprovalGate.get().detachUi(this);
+    }
+
+    void noteAgentAction(String label) {
+        lastAgentActionAtMs = System.currentTimeMillis();
+        if (label != null && !label.isEmpty()) lastActionLabel = label;
+        ui.post(this::refreshBall);
+    }
+
+    /** Main-screen screenshots must not contain the ball or preview. */
+    void suppressForScreenshot(boolean suppress) {
+        suppressedForScreenshot = suppress;
+        ui.post(() -> {
+            if (ballView != null) ballView.setVisibility(suppress ? View.INVISIBLE : View.VISIBLE);
+            for (PreviewWindow p : previews.values()) p.setSuppressed(suppress);
+        });
+    }
+
+    /** Icon files changed (settings pick or agent upload): reload at once. */
+    void reloadIcon() {
+        shownIconKey = "";
+        ui.post(this::refreshBall);
+    }
+
+    private void tick() {
+        if (destroyed) return;
+        try {
+            refreshBall();
+            maybeSampleBackground();
+            for (PreviewWindow p : previews.values()) p.pollIfDue();
+        } catch (Throwable t) {
+            // An uncaught main-thread exception kills the whole bridge
+            // process; a floating-UI glitch must not.
+            Log.e(TAG, "floating tick failed", t);
+        } finally {
+            if (!destroyed) ui.postDelayed(this::tick, 700);
+        }
+    }
+
+    /**
+     * Samples the background around the ball at most every 12 s, or once
+     * shortly after a drag settles at a new spot. Never while suppressed
+     * for a screenshot; the service refuses while a protected app is on
+     * screen, in which case the previous contrast choice is kept.
+     */
+    private void maybeSampleBackground() {
+        if (!ballShown || ballLp == null || sampling || suppressedForScreenshot) return;
+        long now = System.currentTimeMillis();
+        boolean moved = Math.abs(ballLp.x - lastSampleX) > dp(24)
+                || Math.abs(ballLp.y - lastSampleY) > dp(24);
+        if (moved && ballSettledAt == 0) ballSettledAt = now;
+        boolean due = now - lastSampleAt > 12_000
+                || (moved && ballSettledAt != 0 && now - ballSettledAt > 900
+                        && now - lastSampleAt > 2_000);
+        if (!due) return;
+        if (!(service instanceof PhoneAccessibilityService)) return;
+        sampling = true;
+        lastSampleAt = now;
+        lastSampleX = ballLp.x;
+        lastSampleY = ballLp.y;
+        ballSettledAt = 0;
+        final int l = ballLp.x, t = ballLp.y;
+        final int r = l + ballLp.width, b = t + ballLp.height;
+        bg.execute(() -> {
+          try {
+            int argb = ((PhoneAccessibilityService) service)
+                    .sampleBackgroundAround(l, t, r, b);
+            if (argb == 0) return; // refused/failed: keep previous choice
+            double lum = luminance(argb);
+            // Hysteresis band so mid-tone backgrounds do not flip-flop.
+            if (lum < 0.32) bgDark = true;
+            else if (lum > 0.55) bgDark = false;
+            bgKnown = true;
+            ui.post(this::refreshBall);
+          } catch (Throwable err) {
+            Log.e(TAG, "background sampling failed", err);
+          } finally {
+            sampling = false;
+          }
+        });
+    }
+
+    private static double luminance(int argb) {
+        double r = ((argb >> 16) & 0xFF) / 255.0;
+        double g = ((argb >> 8) & 0xFF) / 255.0;
+        double b = (argb & 0xFF) / 255.0;
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private boolean ballShouldShow() {
+        if (Prefs.ballAlwaysShow(service)) return true;
+        if (VirtualDisplayClient.get().isAlive()) return true;
+        return System.currentTimeMillis() - lastAgentActionAtMs < 15_000;
+    }
+
+    private void refreshBall() {
+        try {
+            refreshBallInner();
+        } catch (Throwable t) {
+            Log.e(TAG, "refreshBall failed", t);
+        }
+    }
+
+    private void refreshBallInner() {
+        if (destroyed) return;
+        if (!ballShouldShow()) {
+            hideBall();
+            return;
+        }
+        ensureBall();
+        if (!ballShown) {
+            try {
+                wm.addView(ballView, ballLp);
+                ballShown = true;
+            } catch (Exception e) {
+                return;
+            }
+        }
+        int size = dp(Prefs.ballSizeDp(service));
+        if (ballLp.width != size) {
+            ballLp.width = size;
+            ballLp.height = size;
+            try {
+                wm.updateViewLayout(ballView, ballLp);
+            } catch (Exception ignored) {
+            }
+        }
+        ballView.setAlpha(Prefs.ballAlphaPercent(service) / 100f);
+        ballView.setVisibility(suppressedForScreenshot ? View.INVISIBLE : View.VISIBLE);
+        // No status ring: state is carried by the ball itself
+        // (expression/motion/dimming); only the contrast outline and,
+        // in full-approval mode, a small red dot remain.
+        ballOutline.setState(
+                Prefs.APPROVAL_FULL.equals(Prefs.approvalMode(service)),
+                bgKnown ? (bgDark ? 0xFFF5F2EA : 0xFF14161A) : 0xFF8A8F98);
+        int expr = expressionState();
+        if (ballIcon != null) {
+            boolean dimmed = expr == ExpressionBallView.STATE_PAUSED
+                    || expr == ExpressionBallView.STATE_DEAD;
+            if (dimmed) {
+                ballIcon.setColorFilter(0xFF808080,
+                        android.graphics.PorterDuff.Mode.MULTIPLY);
+            } else {
+                ballIcon.clearColorFilter();
+            }
+        }
+        if (ballFace != null) {
+            int userColor = Prefs.ballColor(service);
+            // Dark background -> light body with dark eyes; light
+            // background -> the user's colour (darkened if it is itself
+            // pale) with light eyes. Before the first sample the user's
+            // colour stands, with the contrast outline as the fallback.
+            int body = userColor;
+            int eyes = 0xFFFFFDF7;
+            if (bgKnown && bgDark) {
+                body = 0xFFF5F2EA;
+                eyes = 0xFF14161A;
+            } else if (bgKnown && luminance(userColor) > 0.55) {
+                body = 0xFF14161A;
+            }
+            ballFace.setExpression(expressionState(),
+                    Prefs.ballShape(service), body, eyes);
+        }
+        loadIconIfNeeded();
+    }
+
+    /** Expression for the built-in ball, in priority order. */
+    private int expressionState() {
+        if (ApprovalGate.get().hasPending()) return ExpressionBallView.STATE_APPROVAL;
+        if (Prefs.isPaused(service)) return ExpressionBallView.STATE_PAUSED;
+        VirtualDisplayClient client = VirtualDisplayClient.get();
+        if (!client.isAlive() && client.wasDisplayRunning()) {
+            return ExpressionBallView.STATE_DEAD;
+        }
+        if (System.currentTimeMillis() - lastAgentActionAtMs < 15_000) {
+            return ExpressionBallView.STATE_WORKING;
+        }
+        return ExpressionBallView.STATE_IDLE;
+    }
+
+
+    private void ensureBall() {
+        if (ballView != null) return;
+        ballView = new FrameLayout(service);
+        ballView.setContentDescription(service.getString(R.string.ball_desc));
+        // No background: a transparent icon must show through, not sit on a
+        // coloured disc. Only a thin contrast outline (added last) sits
+        // outside the icon/face; there is no status ring.
+        int ballSize = dp(Prefs.ballSizeDp(service));
+        int inset = Math.max(2, Math.round(ballSize * 0.03f));
+        ballIcon = new ImageView(service);
+        ballIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        ballIcon.setClipToOutline(true);
+        ballIcon.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(-1, -1);
+        iconLp.setMargins(inset, inset, inset, inset);
+        ballView.addView(ballIcon, iconLp);
+        ballFace = new ExpressionBallView(service);
+        FrameLayout.LayoutParams faceLp = new FrameLayout.LayoutParams(-1, -1);
+        faceLp.setMargins(inset, inset, inset, inset);
+        ballView.addView(ballFace, faceLp);
+        ballOutline = new OutlineView(service);
+        ballView.addView(ballOutline, new FrameLayout.LayoutParams(-1, -1));
+        ballLp = overlayParams(ballSize, ballSize);
+        ballLp.gravity = Gravity.TOP | Gravity.START;
+        ballLp.x = dp(12);
+        ballLp.y = dp(220);
+        ballView.setOnTouchListener(new BallTouch());
+    }
+
+    private void hideBall() {
+        if (ballShown && ballView != null) {
+            try {
+                wm.removeView(ballView);
+            } catch (Exception ignored) {
+            }
+            ballShown = false;
+        }
+    }
+
+    private WindowManager.LayoutParams overlayParams(int w, int h) {
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                w, h,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT);
+        lp.setTitle(AgentOverlay.WINDOW_TITLE);
+        return lp;
+    }
+
+    /** Tap toggles pause, long-press takes over (pause + preview), drag moves, release snaps to edge. */
+    private final class BallTouch implements View.OnTouchListener {
+        private float downX, downY;
+        private int startX, startY;
+        private long downAt;
+        private boolean longFired;
+        private final Runnable longPress = () -> {
+            longFired = true;
+            BridgeService.setPaused(service, true);
+            openPreview(currentDisplayId());
+            refreshBall();
+        };
+
+        @Override
+        public boolean onTouch(View v, MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    startX = ballLp.x;
+                    startY = ballLp.y;
+                    downAt = System.currentTimeMillis();
+                    longFired = false;
+                    ui.postDelayed(longPress, 550);
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getRawX() - downX;
+                    float dy = e.getRawY() - downY;
+                    if (Math.abs(dx) + Math.abs(dy) > dp(10)) ui.removeCallbacks(longPress);
+                    ballLp.x = startX + (int) dx;
+                    ballLp.y = startY + (int) dy;
+                    try {
+                        wm.updateViewLayout(ballView, ballLp);
+                    } catch (Exception ignored) {
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    ui.removeCallbacks(longPress);
+                    float moved = Math.abs(e.getRawX() - downX) + Math.abs(e.getRawY() - downY);
+                    if (!longFired && moved < dp(10)
+                            && System.currentTimeMillis() - downAt < 550) {
+                        BridgeService.setPaused(service, !Prefs.isPaused(service));
+                        refreshBall();
+                    } else if (!longFired) {
+                        snapToEdge();
+                    }
+                    return true;
+                }
+                default:
+                    return false;
+            }
+        }
+
+        private void snapToEdge() {
+            int screenW = service.getResources().getDisplayMetrics().widthPixels;
+            ballLp.x = ballLp.x + ballLp.width / 2 < screenW / 2
+                    ? dp(8) : screenW - ballLp.width - dp(8);
+            ballLp.y = Math.max(dp(40), Math.min(ballLp.y,
+                    service.getResources().getDisplayMetrics().heightPixels - ballLp.height - dp(40)));
+            try {
+                wm.updateViewLayout(ballView, ballLp);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private int currentDisplayId() {
+        return VirtualDisplayClient.get().displayId();
+    }
+
+    void openPreview(int displayId) {
+        PreviewWindow p = previews.computeIfAbsent(displayId, id -> new PreviewWindow(id));
+        p.show();
+    }
+
+    // ------------------------------------------------------------------ icon
+
+    static File iconFile(Context ctx, String state) {
+        File dir = new File(ctx.getFilesDir(), BALL_DIR);
+        for (String ext : new String[] {"gif", "webp", "png", "jpg"}) {
+            File f = new File(dir, state + "." + ext);
+            if (f.isFile()) return f;
+        }
+        return null;
+    }
+
+    private void loadIconIfNeeded() {
+        boolean working = System.currentTimeMillis() - lastAgentActionAtMs < 15_000
+                && !Prefs.isPaused(service);
+        String[] chain = working
+                ? new String[] {"working", "default", "idle"}
+                : new String[] {"idle", "default"};
+        File file = null;
+        String state = "";
+        // Fallback layers: (0) Settings-picked icon wins over everything;
+        // (1) agent per-state art; (2) one agent default image for all
+        // states (ball motion/dimming carries the state); (3) neutral built-in.
+        if (Prefs.ballIconManual(service) && !Prefs.ballIconName(service).isEmpty()) {
+            File manual = new File(new File(service.getFilesDir(), BALL_DIR),
+                    Prefs.ballIconName(service));
+            if (manual.isFile()) {
+                file = manual;
+                state = "manual";
+            }
+        }
+        for (String s : file == null ? chain : new String[0]) {
+            file = iconFile(service, s);
+            if (file != null) {
+                state = s;
+                break;
+            }
+        }
+        String key = file == null ? "none" : state + ":" + file.lastModified() + ":" + file.length();
+        // Fallback layer 3 is the built-in expression ball, not a static dot.
+        if (ballFace != null) {
+            ballFace.setVisibility(file == null ? View.VISIBLE : View.GONE);
+        }
+        ballIcon.setVisibility(file == null ? View.GONE : View.VISIBLE);
+        if (key.equals(shownIconKey)) return;
+        shownIconKey = key;
+        if (file == null) {
+            return;
+        }
+        try {
+            Drawable d = null;
+            if (Build.VERSION.SDK_INT >= 28) {
+                d = ImageDecoder.decodeDrawable(
+                        ImageDecoder.createSource(file),
+                        (decoder, info, source) -> decoder.setAllocator(
+                                ImageDecoder.ALLOCATOR_SOFTWARE));
+            }
+            if (d == null) {
+                Bitmap bmp = BitmapFactory.decodeFile(file.getAbsolutePath());
+                if (bmp != null) ballIcon.setImageBitmap(bmp);
+                return;
+            }
+            ballIcon.setImageDrawable(d);
+            if (d instanceof AnimatedImageDrawable) {
+                ((AnimatedImageDrawable) d).setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
+                ((AnimatedImageDrawable) d).start();
+            }
+        } catch (Exception e) {
+            if (ballFace != null) ballFace.setVisibility(View.VISIBLE);
+            ballIcon.setVisibility(View.GONE);
+        }
+    }
+
+    /**
+     * Built-in expression ball (fallback layer 3). Geometry data (25
+     * expressions x two 48-point eye rings, 18 body shapes, state
+     * expression pools and blink cadences, sphere projection) converted
+     * from nasawz/GrokBot (grokbot_widget, BSD-3-Clause; see
+     * GrokBotData.java for the notice). Rendering here is original Java
+     * Canvas code: dark/flat single-colour silhouette, light capsule eyes
+     * clipped by the body, expression morph by ring interpolation,
+     * thinking morph into three dots masked by a blink. Shape and colour
+     * remain user settings.
+     */
+    static final class ExpressionBallView extends View {
+        static final int STATE_IDLE = 0;
+        static final int STATE_WORKING = 1;
+        static final int STATE_APPROVAL = 2;
+        static final int STATE_PAUSED = 3;
+        static final int STATE_DEAD = 4;
+
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+        /** Current (morphing) eye rings, viewbox coordinates. */
+        private final float[][][] rings = new float[2][48][2];
+        private int state = STATE_IDLE;
+        private String shape = Prefs.BALL_SHAPE_ROUND;
+        private int color = 0xFF0A0A0C;
+        private int eyeColor = 0xFFFFFDF7;
+        private int shownBody = 0xFF0A0A0C;
+        private int shownEyes = 0xFFFFFDF7;
+        private int expressionIndex;
+        private float gazeX;
+        private float gazeY;
+        private float gazeTargetX;
+        private float gazeTargetY;
+        private long nextGazeAt;
+        private long nextBlinkAt;
+        private long blinkStartAt;
+        private long nextExpressionAt;
+        private boolean animating;
+        private boolean ringsInit;
+
+        ExpressionBallView(Context ctx) {
+            super(ctx);
+        }
+
+        void setExpression(int newState, String newShape, int newColor, int newEyeColor) {
+            if (state != newState) {
+                state = newState;
+                expressionIndex = 0;
+                nextExpressionAt = 0;
+                nextBlinkAt = 0;
+            }
+            shape = newShape;
+            color = newColor;
+            eyeColor = newEyeColor;
+            invalidate();
+            startAnim();
+        }
+
+        private void startAnim() {
+            if (animating) return;
+            animating = true;
+            postDelayed(frame, 50);
+        }
+
+        private long cadence(long min, long max) {
+            return min + (long) (Math.random() * Math.max(1, max - min));
+        }
+
+        private final Runnable frame = new Runnable() {
+            @Override
+            public void run() {
+              try {
+                runFrame();
+              } catch (Throwable t) {
+                Log.e(TAG, "expression ball frame failed", t);
+                animating = false;
+              }
+            }
+            private void runFrame() {
+                if (getVisibility() != VISIBLE || !isShown()) {
+                    animating = false;
+                    return;
+                }
+                long now = System.currentTimeMillis();
+                long[] cad = GrokBotData.STATE_CADENCE_MS[state];
+                if (now >= nextExpressionAt) {
+                    nextExpressionAt = now + cadence(cad[0], cad[1]);
+                    int[] pool = GrokBotData.STATE_EXPRESSIONS[state];
+                    expressionIndex = pool[(int) (Math.random() * pool.length)];
+                }
+                if (cad[3] > 0 && now >= nextBlinkAt) {
+                    blinkStartAt = now;
+                    nextBlinkAt = now + cadence(cad[2], cad[3]);
+                }
+                if (state == STATE_IDLE && now >= nextGazeAt) {
+                    nextGazeAt = now + 1400 + (long) (Math.random() * 1800);
+                    gazeTargetX = (float) (Math.random() * 2 - 1);
+                    gazeTargetY = (float) (Math.random() * 1.2 - 0.6);
+                }
+                gazeX += (gazeTargetX - gazeX) * 0.18f;
+                gazeY += (gazeTargetY - gazeY) * 0.18f;
+                // Damped-spring-like morph toward the target expression.
+                float[][][] target = GrokBotData.PARALLEL_EXPRESSIONS[expressionIndex];
+                if (!ringsInit) {
+                    for (int e = 0; e < 2; e++)
+                        for (int i = 0; i < 48; i++) {
+                            rings[e][i][0] = target[e][i][0];
+                            rings[e][i][1] = target[e][i][1];
+                        }
+                    ringsInit = true;
+                } else {
+                    for (int e = 0; e < 2; e++)
+                        for (int i = 0; i < 48; i++) {
+                            rings[e][i][0] += (target[e][i][0] - rings[e][i][0]) * 0.22f;
+                            rings[e][i][1] += (target[e][i][1] - rings[e][i][1]) * 0.22f;
+                        }
+                }
+                shownBody = lerpColor(shownBody, color, 0.16f);
+                shownEyes = lerpColor(shownEyes, eyeColor, 0.16f);
+                invalidate();
+                postDelayed(this, 50);
+            }
+        };
+
+        @Override
+        protected void onVisibilityChanged(View changed, int visibility) {
+            super.onVisibilityChanged(changed, visibility);
+            if (visibility == VISIBLE) startAnim();
+        }
+
+        private int shapeIndex() {
+            if (Prefs.BALL_SHAPE_SQUIRCLE.equals(shape)) return GrokBotData.SHAPE_SQUIRCLE;
+            if (Prefs.BALL_SHAPE_BLOB.equals(shape)) return GrokBotData.SHAPE_PEBBLE;
+            return GrokBotData.SHAPE_BLOB;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int saveCount = canvas.getSaveCount();
+            try {
+                drawBall(canvas);
+            } catch (Throwable t) {
+                Log.e(TAG, "expression ball draw failed", t);
+            } finally {
+                canvas.restoreToCount(saveCount);
+            }
+        }
+
+        private void drawBall(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w == 0 || h == 0 || !ringsInit) return;
+            long now = System.currentTimeMillis();
+            float side = Math.min(w, h);
+            canvas.save();
+            canvas.translate((w - side) / 2, (h - side) / 2);
+            float scale = side / GrokBotData.VIEWBOX;
+            canvas.scale(scale, scale);
+            canvas.translate(GrokBotData.VIEWBOX_INSET, GrokBotData.VIEWBOX_INSET);
+            if (state == STATE_APPROVAL) {
+                float phase = (now % 700) / 700f;
+                canvas.translate(0, -(float) Math.sin(phase * Math.PI) * 10f);
+            }
+            int body = shownBody;
+            if (state == STATE_PAUSED) body = dim(body, 0.55f);
+            if (state == STATE_DEAD) body = dim(body, 0.7f);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(body);
+
+            // Thinking morph into three dots, blink-masked at both ends.
+            float dots = 0f;
+            if (state == STATE_WORKING) {
+                long phase = now % 5200;
+                if (phase > 3600 && phase < 5000) {
+                    dots = phase < 3900 ? (phase - 3600) / 300f
+                            : phase > 4700 ? (5000 - phase) / 300f : 1f;
+                }
+            }
+            float fc = GrokBotData.FACE_CENTER;
+            if (dots > 0.5f) {
+                for (int i = -1; i <= 1; i++) {
+                    float bounce = (float) Math.abs(Math.sin(now / 180f + i * 1.1f)) * 14f;
+                    canvas.drawCircle(fc + i * 62f, fc - bounce, 26f, paint);
+                }
+                canvas.restore();
+                return;
+            }
+
+            int si = shapeIndex();
+            float[] sh = GrokBotData.SHAPES[si];
+            bodyPath(si, sh);
+            float turn = state == STATE_IDLE ? gazeX * 0.5f : 0f;
+            float bodyScale = sh[5] > 0 ? Math.max((float) Math.cos(turn), 0.55f) : 1f;
+            canvas.save();
+            canvas.translate(fc, fc);
+            canvas.scale(bodyScale, 1);
+            canvas.translate(-fc, -fc);
+            canvas.drawPath(path, paint);
+            canvas.clipPath(path);
+            canvas.translate(fc, fc);
+            canvas.scale(1 / bodyScale, 1);
+            canvas.translate(-fc, -fc);
+
+            float originX = fc + sh[0];
+            float originY = fc + sh[1];
+            float radius = 105f * Math.min(sh[2], sh[3]);
+            float gazeDx = clamp(gazeX, -1, 1) * 13.2f;
+            float gazeDy = clamp(gazeY, -1, 1) * 8.4f;
+            long blinkAge = now - blinkStartAt;
+            float blinkScale = 1f;
+            boolean morphBlink = state == STATE_WORKING
+                    && (now % 5200) > 3500 && (now % 5200) < 5100;
+            if (morphBlink) blinkScale = 0.06f;
+            else if (blinkAge < 180) {
+                blinkScale = 1f - (float) Math.sin(blinkAge / 180f * Math.PI) * 0.94f;
+            }
+            paint.setColor(shownEyes);
+            for (int e = 0; e < 2; e++) {
+                // Face correction, then sphere projection (geometry.dart).
+                float[][] corrected = new float[48][2];
+                float cxSum = 0, cySum = 0;
+                for (int i = 0; i < 48; i++) {
+                    corrected[i][0] = originX + (rings[e][i][0] - fc) * sh[2];
+                    corrected[i][1] = originY + (rings[e][i][1] - fc) * sh[3];
+                    cxSum += corrected[i][0];
+                    cySum += corrected[i][1];
+                }
+                float cenX = cxSum / 48f;
+                float cenY = cySum / 48f;
+                float baseLon = (float) Math.asin(
+                        clamp((cenX - originX) / Math.max(radius, 1f), -1, 1));
+                float lon = baseLon + turn;
+                float depth = (float) Math.cos(lon);
+                if (depth <= 0.02f) continue;
+                float perspective = Math.max(depth, 0.02f)
+                        / Math.max((float) Math.cos(baseLon), 0.02f);
+                float projX = originX + radius * (float) Math.sin(lon) + gazeDx;
+                float projY = cenY + gazeDy;
+                float scaleX = clamp(perspective * sh[4], 0.02f, 2.4f);
+                float scaleY = clamp(blinkScale * sh[4], 0.02f, 2.4f);
+                canvas.save();
+                canvas.translate(projX, projY);
+                canvas.scale(scaleX, scaleY);
+                canvas.translate(-cenX, -cenY);
+                path.reset();
+                path.moveTo(corrected[0][0], corrected[0][1]);
+                for (int i = 1; i < 48; i++) path.lineTo(corrected[i][0], corrected[i][1]);
+                path.close();
+                canvas.drawPath(path, paint);
+                canvas.restore();
+            }
+            canvas.restore();
+            canvas.restore();
+        }
+
+        /** Body silhouette from the shape table (CSS border-radius). */
+        private void bodyPath(int si, float[] sh) {
+            float bw = 210f * sh[6];
+            float bh = 210f * sh[7];
+            float left = GrokBotData.FACE_CENTER - bw / 2;
+            float top = GrokBotData.FACE_CENTER - bh / 2;
+            float[] radii = parseRadius(GrokBotData.SHAPE_RADIUS[si], bw, bh);
+            rect.set(left, top, left + bw, top + bh);
+            path.reset();
+            path.addRoundRect(rect, radii, android.graphics.Path.Direction.CW);
+        }
+
+        /** CSS border-radius shorthand -> 8 radii (x,y per corner TL,TR,BR,BL). */
+        private static float[] parseRadius(String css, float w, float h) {
+            String[] parts = css.split("/");
+            float[] horiz = expand(parts[0], w);
+            float[] vert = expand(parts.length > 1 ? parts[1] : parts[0], h);
+            float[] out = new float[8];
+            for (int i = 0; i < 4; i++) {
+                out[i * 2] = horiz[i];
+                out[i * 2 + 1] = vert[i];
+            }
+            return out;
+        }
+
+        private static float[] expand(String tokens, float axis) {
+            String[] t = tokens.trim().split("\\s+");
+            float[] v = new float[t.length];
+            for (int i = 0; i < t.length; i++) {
+                String tok = t[i].trim();
+                if (tok.endsWith("%")) {
+                    v[i] = Float.parseFloat(tok.substring(0, tok.length() - 1))
+                            / 100f * axis;
+                } else {
+                    v[i] = Float.parseFloat(tok);
+                }
+            }
+            if (v.length == 1) return new float[] {v[0], v[0], v[0], v[0]};
+            if (v.length == 2) return new float[] {v[0], v[1], v[0], v[1]};
+            if (v.length == 3) return new float[] {v[0], v[1], v[2], v[1]};
+            return v;
+        }
+
+        private static float clamp(float v, float lo, float hi) {
+            return Math.max(lo, Math.min(hi, v));
+        }
+
+        private static int lerpColor(int from, int to, float t) {
+            if (from == to) return to;
+            int r = (int) (((from >> 16) & 0xFF)
+                    + (((to >> 16) & 0xFF) - ((from >> 16) & 0xFF)) * t);
+            int g = (int) (((from >> 8) & 0xFF)
+                    + (((to >> 8) & 0xFF) - ((from >> 8) & 0xFF)) * t);
+            int b = (int) ((from & 0xFF) + ((to & 0xFF) - (from & 0xFF)) * t);
+            return 0xFF000000 | (r << 16) | (g << 8) | b;
+        }
+
+        private static int dim(int argb, float factor) {
+            int r = (int) (((argb >> 16) & 0xFF) * factor);
+            int g = (int) (((argb >> 8) & 0xFF) * factor);
+            int b = (int) ((argb & 0xFF) * factor);
+            return (argb & 0xFF000000) | (r << 16) | (g << 8) | b;
+        }
+    }
+
+    /**
+     * Contrast outline + shadow only (no status ring): separates the ball
+     * from any background, sampled or not. Full-approval mode adds a
+     * small red dot at the top-right; all other state is expressed by
+     * the ball itself.
+     */
+    private static final class OutlineView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int outline = 0xFF8A8F98;
+        private boolean fullMode;
+
+        OutlineView(Context ctx) {
+            super(ctx);
+        }
+
+        void setState(boolean fullMode, int outline) {
+            if (this.fullMode != fullMode || this.outline != outline) {
+                this.fullMode = fullMode;
+                this.outline = outline;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+          try {
+            float w = getWidth();
+            float h = getHeight();
+            float stroke = Math.max(2f, w * 0.03f);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(stroke);
+            paint.setColor(outline);
+            paint.setShadowLayer(Math.max(2f, w * 0.04f), 0, Math.max(1f, w * 0.015f),
+                    0x66000000);
+            canvas.drawCircle(w / 2, h / 2, Math.min(w, h) / 2 - stroke / 2, paint);
+            paint.clearShadowLayer();
+            if (fullMode) {
+                paint.setStyle(Paint.Style.FILL);
+                float r = Math.max(3f, w * 0.07f);
+                float cx = w - r * 1.4f;
+                float cy = r * 1.4f;
+                paint.setColor(0xFFFFFFFF);
+                canvas.drawCircle(cx, cy, r * 1.35f, paint);
+                paint.setColor(0xFFF85149);
+                canvas.drawCircle(cx, cy, r, paint);
+            }
+          } catch (Throwable t) {
+            Log.e(TAG, "ball outline draw failed", t);
+          }
+        }
+    }
+
+    // --------------------------------------------------------------- preview
+
+    /**
+     * MIUI-style mini window for one virtual display. Frames are the probe's
+     * own screenshots polled in-app (never through MCP) at ~3 fps; touch on
+     * the frame is mapped to display pixels and injected through the same
+     * probe path agent clicks use, and forwarding pauses the agent first so
+     * only one driver holds the display.
+     */
+    final class PreviewWindow {
+        private final int displayId;
+        private LinearLayout root;
+        private ImageView frame;
+        private TextView title;
+        private TextView statusLine;
+        private View statusDot;
+        private WindowManager.LayoutParams lp;
+        private boolean shown;
+        private long lastPollAt;
+        private volatile boolean polling;
+        private volatile int displayW = 1080;
+        private volatile int displayH = 2376;
+        private volatile String foregroundPkg = "";
+        private volatile boolean previewBlocked;
+        private long lastVisibleAt;
+
+        PreviewWindow(int displayId) {
+            this.displayId = displayId;
+        }
+
+        void show() {
+            ui.post(() -> {
+                ensure();
+                if (!shown) {
+                    try {
+                        wm.addView(root, lp);
+                        shown = true;
+                    } catch (Exception ignored) {
+                    }
+                }
+                root.setVisibility(suppressedForScreenshot ? View.INVISIBLE : View.VISIBLE);
+                pollIfDue();
+            });
+        }
+
+        void hide() {
+            ui.post(() -> {
+                if (shown && root != null) {
+                    try {
+                        wm.removeView(root);
+                    } catch (Exception ignored) {
+                    }
+                    shown = false;
+                }
+            });
+        }
+
+        void setSuppressed(boolean suppress) {
+            if (root != null) root.setVisibility(suppress ? View.INVISIBLE : View.VISIBLE);
+        }
+
+        private void ensure() {
+            if (root != null) return;
+            root = new LinearLayout(service);
+            root.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xF21C2026);
+            bg.setCornerRadius(dp(16));
+            bg.setStroke(dp(1), 0xFF2A3038);
+            root.setBackground(bg);
+            root.setPadding(dp(8), dp(6), dp(8), dp(8));
+
+            LinearLayout header = new LinearLayout(service);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            statusDot = new View(service);
+            GradientDrawable dot = new GradientDrawable();
+            dot.setShape(GradientDrawable.OVAL);
+            dot.setColor(0xFF3FB950);
+            statusDot.setBackground(dot);
+            header.addView(statusDot, new LinearLayout.LayoutParams(dp(8), dp(8)));
+            title = new TextView(service);
+            title.setTextColor(0xFFF1F3F5);
+            title.setTextSize(13);
+            title.setSingleLine(true);
+            LinearLayout.LayoutParams titleLp =
+                    new LinearLayout.LayoutParams(0, -2, 1f);
+            titleLp.leftMargin = dp(6);
+            header.addView(title, titleLp);
+            Button collapse = smallButton(service.getString(R.string.preview_collapse));
+            collapse.setOnClickListener(v -> hide());
+            header.addView(collapse);
+            header.setOnTouchListener(new DragTouch());
+            root.addView(header);
+
+            frame = new ImageView(service);
+            frame.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            frame.setBackgroundColor(Color.BLACK);
+            LinearLayout.LayoutParams frameLp =
+                    new LinearLayout.LayoutParams(dp(180), dp(396));
+            frameLp.topMargin = dp(6);
+            root.addView(frame, frameLp);
+            frame.setOnTouchListener(new ForwardTouch());
+
+            statusLine = new TextView(service);
+            statusLine.setTextColor(0xFF9AA4B0);
+            statusLine.setTextSize(11);
+            statusLine.setSingleLine(true);
+            root.addView(statusLine);
+
+            LinearLayout buttons = new LinearLayout(service);
+            Button pause = smallButton(service.getString(R.string.preview_pause));
+            pause.setOnClickListener(v -> {
+                BridgeService.setPaused(service, !Prefs.isPaused(service));
+                refreshBall();
+            });
+            Button stop = smallButton(service.getString(R.string.preview_stop));
+            stop.setOnClickListener(v -> FloatingUi.this.bg.execute(() -> {
+                try {
+                    VirtualDisplayClient.get().stop();
+                    VirtualDisplayClient.get().noteDisplayStopped();
+                } catch (Exception ignored) {
+                }
+                hide();
+            }));
+            buttons.addView(pause, new LinearLayout.LayoutParams(0, -2, 1f));
+            buttons.addView(stop, new LinearLayout.LayoutParams(0, -2, 1f));
+            root.addView(buttons);
+
+            lp = overlayParams(dp(196), -2);
+            lp.gravity = Gravity.TOP | Gravity.START;
+            lp.x = dp(16);
+            lp.y = dp(120);
+        }
+
+        private Button smallButton(String text) {
+            Button b = new Button(service);
+            b.setText(text);
+            b.setTextSize(12);
+            b.setAllCaps(false);
+            b.setTextColor(0xFFF1F3F5);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xFF262C34);
+            bg.setCornerRadius(dp(8));
+            b.setBackground(bg);
+            b.setMinHeight(dp(36));
+            b.setPadding(dp(10), 0, dp(10), 0);
+            return b;
+        }
+
+        private final class DragTouch implements View.OnTouchListener {
+            private float downX, downY;
+            private int startX, startY;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    startX = lp.x;
+                    startY = lp.y;
+                    return true;
+                }
+                if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    lp.x = startX + (int) (e.getRawX() - downX);
+                    lp.y = startY + (int) (e.getRawY() - downY);
+                    try {
+                        wm.updateViewLayout(root, lp);
+                    } catch (Exception ignored) {
+                    }
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        /** Touch forwarding: user driving pauses the agent (one driver at a time). */
+        private final class ForwardTouch implements View.OnTouchListener {
+            private float downX, downY;
+            private long downAt;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                float fx = e.getX() / Math.max(1, v.getWidth());
+                float fy = e.getY() / Math.max(1, v.getHeight());
+                int x = (int) (fx * displayW);
+                int y = (int) (fy * displayH);
+                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    downX = e.getX();
+                    downY = e.getY();
+                    downAt = System.currentTimeMillis();
+                    if (!Prefs.isPaused(service)) BridgeService.setPaused(service, true);
+                    return true;
+                }
+                if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    float moved = Math.abs(e.getX() - downX) + Math.abs(e.getY() - downY);
+                    long held = System.currentTimeMillis() - downAt;
+                    if (previewBlocked) return true;
+                    bg.execute(() -> {
+                        try {
+                            VirtualDisplayClient client = VirtualDisplayClient.get();
+                            if (moved < dp(12) && held < 600) {
+                                JSONObject p = new JSONObject();
+                                p.put("x", x);
+                                p.put("y", y);
+                                client.request("tap", p, 10_000);
+                            } else {
+                                JSONObject p = new JSONObject();
+                                p.put("x1", (int) (downX / Math.max(1, v.getWidth()) * displayW));
+                                p.put("y1", (int) (downY / Math.max(1, v.getHeight()) * displayH));
+                                p.put("x2", x);
+                                p.put("y2", y);
+                                p.put("duration_ms", Math.max(80, Math.min(held, 2000)));
+                                client.request("swipe", p, 15_000);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    });
+                    return true;
+                }
+                return true;
+            }
+        }
+
+        void pollIfDue() {
+            if (!shown || polling || destroyed) return;
+            long now = System.currentTimeMillis();
+            if (now - lastPollAt < 320) return;
+            lastPollAt = now;
+            polling = true;
+            bg.execute(() -> {
+                try {
+                    pollOnce();
+                } catch (Throwable t) {
+                    Log.e(TAG, "preview poll failed", t);
+                } finally {
+                    polling = false;
+                }
+            });
+        }
+
+        private void pollOnce() {
+            VirtualDisplayClient client = VirtualDisplayClient.get();
+            if (!client.isAlive()) {
+                ui.post(() -> {
+                    title.setText(service.getString(R.string.preview_not_running));
+                    frame.setImageBitmap(null);
+                });
+                return;
+            }
+            try {
+                JSONObject visible = client.request("visible_packages", new JSONObject(), 10_000);
+                JSONArray pkgs = visible.optJSONArray("packages");
+                foregroundPkg = pkgs != null && pkgs.length() > 0 ? pkgs.optString(0) : "";
+                boolean sensitive = !visible.optBoolean("tasks_readable", false);
+                if (pkgs != null) {
+                    for (int i = 0; i < pkgs.length(); i++) {
+                        String pkg = pkgs.optString(i);
+                        if (service.getPackageName().equals(pkg)
+                                || (Prefs.sensitiveGuardEnabled(service)
+                                        && SensitiveApps.isSensitive(pkg))) {
+                            sensitive = true;
+                        }
+                    }
+                }
+                previewBlocked = sensitive;
+                String appLabel = appLabel(foregroundPkg);
+                if (sensitive) {
+                    ui.post(() -> {
+                        frame.setImageBitmap(null);
+                        frame.setBackgroundColor(0xFF101216);
+                        title.setText(service.getString(R.string.preview_sensitive_blanked));
+                        statusLine.setText(lastActionLabel);
+                    });
+                    return;
+                }
+                JSONObject params = new JSONObject();
+                params.put("max_width", 360);
+                params.put("quality", 60);
+                JSONObject shot = client.request("screenshot", params, 10_000);
+                displayW = shot.optInt("screen_width", displayW);
+                displayH = shot.optInt("screen_height", displayH);
+                byte[] jpeg = Base64.decode(shot.optString("base64", ""), Base64.DEFAULT);
+                Bitmap bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+                ui.post(() -> {
+                    if (bmp != null) frame.setImageBitmap(bmp);
+                    title.setText(appLabel.isEmpty()
+                            ? service.getString(R.string.preview_title) : appLabel);
+                    statusLine.setText(lastActionLabel);
+                    GradientDrawable dot = new GradientDrawable();
+                    dot.setShape(GradientDrawable.OVAL);
+                    dot.setColor(Prefs.isPaused(service) ? 0xFFD29922 : 0xFF3FB950);
+                    statusDot.setBackground(dot);
+                });
+            } catch (Exception ignored) {
+                // Next poll retries; a dead probe shows as not-running above.
+            }
+        }
+
+        private String appLabel(String pkg) {
+            if (pkg == null || pkg.isEmpty()) return "";
+            try {
+                return String.valueOf(service.getPackageManager()
+                        .getApplicationLabel(service.getPackageManager()
+                                .getApplicationInfo(pkg, 0)));
+            } catch (Exception e) {
+                return pkg;
+            }
+        }
+    }
+
+    // ----------------------------------------------------------- approval card
+
+    /**
+     * Bottom sheet approval card. Content is frozen at request time; cards
+     * queue in ApprovalGate and never stack. Returns through the callback
+     * exactly once (approve, reject, or the gate's timeout dismisses it).
+     */
+    void showApprovalCard(ApprovalGate.Request req, java.util.function.Consumer<String> done) {
+        ui.post(() -> {
+          try {
+            LinearLayout card = new LinearLayout(service);
+            card.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xFF1C2026);
+            bg.setCornerRadius(dp(20));
+            bg.setStroke(dp(1), 0xFF2A3038);
+            card.setBackground(bg);
+            card.setPadding(dp(20), dp(16), dp(20), dp(16));
+
+            TextView title = new TextView(service);
+            title.setText(req.title);
+            title.setTextColor(0xFFF1F3F5);
+            title.setTextSize(17);
+            title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+            card.addView(title);
+
+            TextView meta = new TextView(service);
+            meta.setText(req.sourceLabel);
+            meta.setTextColor(0xFF9AA4B0);
+            meta.setTextSize(12);
+            card.addView(meta);
+
+            TextView body = new TextView(service);
+            body.setText(req.detail);
+            body.setTextColor(0xFFF1F3F5);
+            body.setTextSize(14);
+            body.setPadding(0, dp(10), 0, 0);
+            card.addView(body);
+
+            TextView consequence = new TextView(service);
+            consequence.setText(req.consequence);
+            consequence.setTextColor(0xFFF0B072);
+            consequence.setTextSize(13);
+            consequence.setPadding(0, dp(8), 0, dp(6));
+            card.addView(consequence);
+
+            TextView countdown = new TextView(service);
+            countdown.setTextColor(0xFF9AA4B0);
+            countdown.setTextSize(12);
+            countdown.setPadding(0, 0, 0, dp(14));
+            card.addView(countdown);
+
+            LinearLayout row = new LinearLayout(service);
+            Button reject = new Button(service);
+            reject.setText(R.string.approval_reject);
+            reject.setAllCaps(false);
+            Button approve = new Button(service);
+            approve.setText(R.string.approval_approve);
+            approve.setAllCaps(false);
+            row.addView(reject, new LinearLayout.LayoutParams(0, dp(52), 1f));
+            LinearLayout.LayoutParams approveLp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+            approveLp.leftMargin = dp(12);
+            row.addView(approve, approveLp);
+            card.addView(row);
+
+            WindowManager.LayoutParams lp = overlayParams(-1, -2);
+            lp.gravity = Gravity.BOTTOM;
+            lp.y = dp(12);
+            boolean[] answered = {false};
+            Runnable dismiss = () -> {
+                try {
+                    wm.removeView(card);
+                } catch (Exception ignored) {
+                }
+            };
+            reject.setOnClickListener(v -> {
+                if (answered[0]) return;
+                answered[0] = true;
+                dismiss.run();
+                done.accept("denied");
+            });
+            approve.setOnClickListener(v -> {
+                if (answered[0]) return;
+                answered[0] = true;
+                dismiss.run();
+                done.accept("approved");
+            });
+            req.dismissUi = () -> ui.post(() -> {
+                if (!answered[0]) {
+                    answered[0] = true;
+                    dismiss.run();
+                }
+            });
+            // Any touch on the card = user is reading it: stop the clock,
+            // wait for an explicit approve/reject with no cap.
+            android.view.View.OnTouchListener touchMark = (v, ev) -> {
+                if (!req.touched) {
+                    req.touched = true;
+                    countdown.setText(R.string.approval_countdown_held);
+                }
+                return false;
+            };
+            card.setOnTouchListener(touchMark);
+            reject.setOnTouchListener(touchMark);
+            approve.setOnTouchListener(touchMark);
+            card.setTranslationY(dp(240));
+            try {
+                wm.addView(card, lp);
+                req.shownAtMs = System.currentTimeMillis();
+                card.animate().translationY(0).setDuration(220).start();
+                // Countdown to default-deny; stops on touch or answer.
+                Runnable[] tick = new Runnable[1];
+                tick[0] = () -> {
+                  try {
+                    if (answered[0] || req.touched) return;
+                    long leftMs = req.shownAtMs + ApprovalGate.CLICK_WINDOW_MS
+                            - System.currentTimeMillis();
+                    long secs = Math.max(0, (leftMs + 999) / 1000);
+                    countdown.setText(service.getString(
+                            R.string.approval_countdown, secs));
+                    if (leftMs > 0) ui.postDelayed(tick[0], 250);
+                  } catch (Throwable e) {
+                    Log.e(TAG, "approval countdown failed", e);
+                  }
+                };
+                tick[0].run();
+            } catch (Throwable e) {
+                Log.e(TAG, "approval card addView failed", e);
+                if (!answered[0]) { answered[0] = true; done.accept("unavailable"); }
+            }
+          } catch (Throwable e) {
+            // Card construction/show failure: report unavailable through
+            // the gate instead of crashing the bridge process.
+            Log.e(TAG, "approval card failed", e);
+            done.accept("unavailable");
+          }
+        });
+    }
+
+    private int dp(int v) {
+        return Math.round(v * service.getResources().getDisplayMetrics().density);
+    }
+}
