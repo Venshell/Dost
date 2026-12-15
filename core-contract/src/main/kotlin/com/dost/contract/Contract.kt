@@ -39,6 +39,14 @@ interface Driver {
     fun isScreenInteractive(): Boolean
     fun destroyVirtualDisplay(displayId: Int)
     fun availableTiers(): Set<Tier>
+    // M2 guard inputs; defaults keep M1 fakes compiling, adapters override.
+    fun ownPackage(): String = "com.dost.app"
+    fun foregroundPackage(): String? = null
+    /** Null = guard information unavailable (policy fails closed). */
+    fun visiblePackages(): List<String>? = emptyList()
+    fun isSensitivePackage(pkg: String?): Boolean = false
+    fun sensitiveMode(pkg: String?): SensitiveMode = SensitiveMode.FOLLOW
+    fun shellEnabled(): Boolean = false
 }
 
 /** Single interception point: :protocol may only talk to this, never to Driver. */
@@ -47,6 +55,11 @@ interface PolicyExecutor {
     fun policy(): ApprovalPolicy
     fun emergencyStop()
     fun releaseControl(reason: String)
+    // M2 additions with defaults (additive only).
+    fun leaseState(): LeaseState = LeaseState(false, null, null)
+    fun onClientConnected(clientId: String) {}
+    fun onClientDisconnected(clientId: String) {}
+    fun guardState(): GuardState = GuardState.IDLE
 }
 
 enum class GuardState { IDLE, ACTIVE_EXECUTION, AWAITING_APPROVAL, ESTOP_LOCKED }
