@@ -99,6 +99,11 @@ final class GuardWiring {
         this.policy = new PolicyEngine(new DriverAdapter(), initial,
                 new FloatingPresenter(), com.dost.contract.SystemClock.INSTANCE, audit);
         this.protocol = new McpProtocol(policy);
+        // The accessibility service may have attached its floating UI
+        // before this wiring existed (first RPC after an overlay
+        // install); pick it up now rather than presenting as
+        // unavailable until the user toggles accessibility off/on.
+        this.floatingUi = ApprovalGate.get().currentUi();
     }
 
     static GuardWiring get(Context ctx, RpcDispatcher rpc) {
@@ -158,6 +163,11 @@ final class GuardWiring {
         public boolean present(ApprovalRequest request, Function0<Unit> onTouched,
                                Function1<? super Boolean, Unit> onDecision) {
             FloatingUi ui = floatingUi;
+            if (ui == null) {
+                // Self-heal any attach-order race the same way.
+                ui = ApprovalGate.get().currentUi();
+                if (ui != null) floatingUi = ui;
+            }
             if (ui == null) return false;
             ApprovalGate.Request req = new ApprovalGate.Request(
                     request.getTitle(), request.getDetail(), request.getConsequence(),

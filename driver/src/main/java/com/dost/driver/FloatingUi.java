@@ -740,17 +740,82 @@ final class FloatingUi {
                 float projX = originX + radius * (float) Math.sin(lon) + gazeDx;
                 float projY = cenY + gazeDy;
                 float scaleX = clamp(perspective * sh[4], 0.02f, 2.4f);
-                float scaleY = clamp(blinkScale * sh[4], 0.02f, 2.4f);
-                canvas.save();
-                canvas.translate(projX, projY);
-                canvas.scale(scaleX, scaleY);
-                canvas.translate(-cenX, -cenY);
+                float scaleY = clamp(sh[4], 0.02f, 2.4f);
+                // Blink on the sphere, not in screen space: lift each
+                // ring point onto the ball, compress its tangent-plane
+                // coordinate perpendicular to the eye's long axis toward
+                // the great circle through the eye centre, then project
+                // back. The closed eye is therefore a curved arc that
+                // follows the ball (and the capsule's tilt) instead of
+                // a flat horizontal slit from a screen-space scaleY.
+                // Openness 1 reproduces the open ring exactly.
+                float sxx = 0, syy = 0, sxy = 0;
+                for (int i = 0; i < 48; i++) {
+                    float dx = corrected[i][0] - cenX;
+                    float dy = corrected[i][1] - cenY;
+                    sxx += dx * dx;
+                    syy += dy * dy;
+                    sxy += dx * dy;
+                }
+                float disc = (float) Math.sqrt(Math.max(0f,
+                        (sxx - syy) * (sxx - syy) / 4f + sxy * sxy));
+                float lambdaMax = (sxx + syy) / 2f + disc;
+                float lambdaMin = Math.max((sxx + syy) / 2f - disc, 0.0001f);
+                float axisX = 1f, axisY = 0f;
+                if (lambdaMax / lambdaMin >= 1.44f) {
+                    float theta = 0.5f * (float) Math.atan2(2f * sxy, sxx - syy);
+                    axisX = (float) Math.cos(theta);
+                    axisY = (float) Math.sin(theta);
+                }
+                float invR = 1f / Math.max(radius, 1f);
+                float pcx = (projX - originX) * invR;
+                float pcy = (projY - originY) * invR;
+                float pcz = (float) Math.sqrt(Math.max(0f, 1f - pcx * pcx - pcy * pcy));
+                float pcNorm = (float) Math.sqrt(pcx * pcx + pcy * pcy + pcz * pcz);
+                if (pcNorm < 0.0001f) { pcx = 0f; pcy = 0f; pcz = 1f; pcNorm = 1f; }
+                pcx /= pcNorm; pcy /= pcNorm; pcz /= pcNorm;
+                // Tangent basis at the eye centre: t along the long
+                // axis, perp = centre x t across it.
+                float axisDot = axisX * pcx + axisY * pcy;
+                float tx = axisX - axisDot * pcx;
+                float ty = axisY - axisDot * pcy;
+                float tz = -axisDot * pcz;
+                float tNorm = (float) Math.sqrt(tx * tx + ty * ty + tz * tz);
+                if (tNorm < 0.0001f) { tx = 1f; ty = 0f; tz = 0f; tNorm = 1f; }
+                tx /= tNorm; ty /= tNorm; tz /= tNorm;
+                float qx = pcy * tz - pcz * ty;
+                float qy = pcz * tx - pcx * tz;
+                float qz = pcx * ty - pcy * tx;
                 path.reset();
-                path.moveTo(corrected[0][0], corrected[0][1]);
-                for (int i = 1; i < 48; i++) path.lineTo(corrected[i][0], corrected[i][1]);
+                for (int i = 0; i < 48; i++) {
+                    float openX = projX + (corrected[i][0] - cenX) * scaleX;
+                    float openY = projY + (corrected[i][1] - cenY) * scaleY;
+                    float px = openX, py = openY;
+                    if (blinkScale < 0.999f) {
+                        float u = (openX - originX) * invR;
+                        float v = (openY - originY) * invR;
+                        float z = (float) Math.sqrt(Math.max(0f, 1f - u * u - v * v));
+                        float n = (float) Math.sqrt(u * u + v * v + z * z);
+                        if (n >= 0.0001f) {
+                            u /= n; v /= n; z /= n;
+                            float alpha = u * tx + v * ty + z * tz;
+                            float beta = (u * qx + v * qy + z * qz) * blinkScale;
+                            float gamma = u * pcx + v * pcy + z * pcz;
+                            float sx = alpha * tx + beta * qx + gamma * pcx;
+                            float sy = alpha * ty + beta * qy + gamma * pcy;
+                            float sz = alpha * tz + beta * qz + gamma * pcz;
+                            float sn = (float) Math.sqrt(sx * sx + sy * sy + sz * sz);
+                            if (sn >= 0.0001f) {
+                                px = originX + radius * sx / sn;
+                                py = originY + radius * sy / sn;
+                            }
+                        }
+                    }
+                    if (i == 0) path.moveTo(px, py);
+                    else path.lineTo(px, py);
+                }
                 path.close();
                 canvas.drawPath(path, paint);
-                canvas.restore();
             }
             canvas.restore();
             canvas.restore();

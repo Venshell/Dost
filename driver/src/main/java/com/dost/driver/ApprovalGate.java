@@ -85,6 +85,14 @@ final class ApprovalGate {
         if (wiring != null) wiring.attachUi(floatingUi);
     }
 
+    /** The currently attached floating UI, if any. GuardWiring is
+     *  created lazily on the first RPC, which can be after the
+     *  accessibility service attached its UI; it pulls from here
+     *  instead of depending on attach order. */
+    synchronized FloatingUi currentUi() {
+        return ui;
+    }
+
     synchronized void detachUi(FloatingUi floatingUi) {
         if (ui == floatingUi) ui = null;
         GuardWiring wiring = GuardWiring.peek();
