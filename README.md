@@ -1,5 +1,7 @@
 # Dost
 
+<p align="center"><img src="assets/logo.svg" width="220" alt="Dost logo"></p>
+
 **Dost — your agent's friend on the phone. It does stuff.**
 
 Dost (दोस्त, "friend" in Hindi/Urdu) is an open-source phone body for
