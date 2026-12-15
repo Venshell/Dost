@@ -1260,8 +1260,9 @@ final class FloatingUi {
                     dismiss.run();
                 }
             });
-            // Any touch on the card = user is reading it: stop the clock,
-            // wait for an explicit approve/reject with no cap.
+            // Any touch on the card = user is reading it: policy resets a
+            // 60s deadline on each touch (no total cap while they keep
+            // touching). Terminal states dismiss the card via dismissUi.
             android.view.View.OnTouchListener touchMark = (v, ev) -> {
                 if (!req.touched) {
                     req.touched = true;

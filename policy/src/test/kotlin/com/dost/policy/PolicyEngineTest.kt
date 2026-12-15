@@ -33,6 +33,7 @@ class PolicyEngineTest {
     }
     class FakePresenter : ApprovalPresenter {
         val presented = ConcurrentLinkedQueue<ApprovalRequest>()
+        val dismissed = ConcurrentLinkedQueue<Pair<String, String>>()
         @Volatile var onTouched: (() -> Unit)? = null
         @Volatile var onDecision: ((Boolean) -> Unit)? = null
         var available = true
@@ -40,7 +41,7 @@ class PolicyEngineTest {
             if (!available) return false
             presented += request; this.onTouched = onTouched; this.onDecision = onDecision; return true
         }
-        override fun dismiss(requestId: String, reason: String) {}
+        override fun dismiss(requestId: String, reason: String) { dismissed += requestId to reason }
         fun touch() = onTouched?.invoke()
         fun decide(ok: Boolean) = onDecision?.invoke(ok)
     }
@@ -278,6 +279,38 @@ class PolicyEngineTest {
         val (t2, box2) = async { e2.execute(ToolCall("1", "mobile_click")) }
         clock2.now = 10_001; t2.join(3000)
         assertEquals(DostError.APPROVAL_TIMEOUT_SCREEN_OFF, errCode(box2[0]))
+    }
+    // 14 every terminal state dismisses the card (no zombie cards)
+    @Test fun terminalStatesDismissCard() {
+        // timeout
+        run { val (triple, clock) = engine(policy = ApprovalPolicy.STRICT)
+            val (e, _, pres) = triple
+            val (t, box) = async { e.execute(ToolCall("1", "mobile_click")) }
+            clock.now = 10_001; t.join(3000)
+            assertEquals(DostError.APPROVAL_TIMEOUT, errCode(box[0]))
+            assertEquals(listOf("1"), pres.dismissed.map { it.first }) }
+        // approve and reject
+        for (ok in listOf(true, false)) {
+            val (e, _, pres) = engine(policy = ApprovalPolicy.STRICT).first
+            val (t, _) = async { e.execute(ToolCall("1", "mobile_click")) }
+            pres.decide(ok); t.join(3000)
+            assertEquals("ok=$ok", listOf("1"), pres.dismissed.map { it.first })
+        }
+        // cascade: queued same-goal card is dismissed too, never presented
+        run { val (e, _, pres) = engine(policy = ApprovalPolicy.STRICT).first
+            val a = async { e.execute(ToolCall("1", "mobile_click", goal = "batch")) }
+            val b = async { e.execute(ToolCall("2", "mobile_type", goal = "batch")) }
+            pres.decide(false); a.first.join(3000); b.first.join(3000)
+            assertEquals(setOf("1", "2"), pres.dismissed.map { it.first }.toSet()) }
+    }
+    // 15 shell is not foreground-blocked; input/capture still are
+    @Test fun shellNotForegroundBlocked() {
+        val drv = FakeDriver(); drv.foreground = "com.dost.app"
+        val (e, d, _) = engine(driver = drv, policy = ApprovalPolicy.AUTONOMOUS).first
+        assertTrue(e.execute(ToolCall("1", "dost_shell", mapOf("command" to "id"))) is ToolResult.Ok)
+        assertEquals(DostError.SELF_TARGET_BLOCKED,
+            errCode(e.execute(ToolCall("2", "mobile_click"))))
+        assertEquals(listOf("dost_shell"), d.calls.toList())
     }
     // 13 tier execution + audit
     @Test fun tierExecutionAndAudit() {

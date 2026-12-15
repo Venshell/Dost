@@ -231,9 +231,12 @@ class PolicyEngine(
             return err(DostError.SELF_TARGET_BLOCKED, "Operating Dost itself is blocked.")
         if ((call.tool == "start_intent" || call.tool == "dost_open_url") && own in argText)
             return err(DostError.SELF_TARGET_BLOCKED, "Intent targeting Dost itself is blocked.")
+        // Foreground-own blocks input/capture only. Shell is neither: it is
+        // gated by its own approval + own-data read block below, and must not
+        // be denied just because Dost happens to be in front.
         if (driver.foregroundPackage() == own && call.tool in setOf(
                 "mobile_click", "mobile_type", "mobile_swipe", "mobile_screenshot",
-                "mobile_press_button", "dost_shell", "dost_input_text"))
+                "mobile_press_button", "dost_input_text"))
             return err(DostError.SELF_TARGET_BLOCKED, "Dost's own window is in front; input/capture blocked.")
         if (call.tool == "dost_shell" || call.tool == "dost_ui_dump") {
             if (!driver.shellEnabled())
@@ -369,6 +372,15 @@ class PolicyEngine(
             "tool" to pending.call.tool,
             "result" to if (result is ToolResult.Ok) "approved" else (result as ToolResult.Err).error.code))
         pending.finish(result)
+        // Every terminal state removes the card: approved, rejected, timed
+        // out, cascaded, or unpresentable. A card left behind is a zombie
+        // whose clicks can land on the next request. Dismiss is idempotent
+        // in the presenter (approve/reject already removed it UI-side).
+        runCatching {
+            pres.dismiss(pending.request.id,
+                if (result is ToolResult.Ok) "approved"
+                else (result as ToolResult.Err).error.code.lowercase())
+        }
         // Present next head outside the lock would deadlock presenters that
         // call back synchronously; presentHead re-acquires, so defer via thread.
         if (queue.isNotEmpty()) Thread { presentHead(pres) }.apply { isDaemon = true }.start()

@@ -253,6 +253,14 @@ final class GuardWiring {
         }
         @Override public String ownPackage() { return ctx.getPackageName(); }
         @Override public String foregroundPackage() {
+            // Live window query, not the accessibility-event cache: the cache
+            // goes stale on app switches (last event can still name Dost
+            // after the user has left it), which false-blocked shell calls.
+            PhoneAccessibilityService svc = PhoneAccessibilityService.instance;
+            if (svc != null) {
+                String live = svc.foregroundPackage();
+                if (live != null && !live.isEmpty()) return live;
+            }
             String pkg = PhoneAccessibilityService.lastPackage;
             return pkg == null || pkg.isEmpty() ? null : pkg;
         }
