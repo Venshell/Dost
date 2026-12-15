@@ -693,7 +693,7 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
                 // Status line and the next virtual tool surface the failure.
             }
-        }, "droidpod-root-probe").start();
+        }, "dost-root-probe").start();
     }
 
     private LinearLayout buildApprovalBallCard() {
@@ -857,7 +857,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> Toast.makeText(this,
                     ok ? R.string.ball_icon_saved : R.string.ball_icon_failed,
                     Toast.LENGTH_SHORT).show());
-        }, "droidpod-ball-icon").start();
+        }, "dost-ball-icon").start();
     }
 
     /** Copies the picked image into app-private storage as the manual icon. */
@@ -1511,7 +1511,7 @@ public class MainActivity extends Activity {
                 ControlClient.pollControl(this);
                 updateUi();
             });
-        }, "droidpod-revoke-one").start();
+        }, "dost-revoke-one").start();
     }
 
     private void unlockPairing() {
@@ -1531,7 +1531,7 @@ public class MainActivity extends Activity {
                 ControlClient.pollControl(this);
                 updateUi();
             });
-        }, "droidpod-pairing-unlock").start();
+        }, "dost-pairing-unlock").start();
     }
 
     private void confirmRevokeAll() {
@@ -1559,7 +1559,7 @@ public class MainActivity extends Activity {
                 ControlClient.pollControl(this);
                 updateUi();
             });
-        }, "droidpod-revoke").start();
+        }, "dost-revoke").start();
     }
 
     /** Custom relay transport card (fork-only). */
@@ -1696,7 +1696,7 @@ public class MainActivity extends Activity {
                 webhookTesting = false;
                 updateUi();
             });
-        }, "droidpod-webhook-test").start();
+        }, "dost-webhook-test").start();
     }
 
     private void bindPrompt(Button button, String prompt) {

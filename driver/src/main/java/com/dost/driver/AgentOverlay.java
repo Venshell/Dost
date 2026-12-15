@@ -68,8 +68,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * window is filtered out of PhoneAccessibilityService.windowsSafe() by title.
  */
 public final class AgentOverlay {
-    private static final String TAG = "DroidPod";
-    public static final String WINDOW_TITLE = "DroidPodOverlay";
+    private static final String TAG = "Dost";
+    public static final String WINDOW_TITLE = "DostOverlay";
 
     // ------------------------------------------------------------- lifecycle
     private static final long DEFAULT_IDLE_TTL_MS = 10_000L;

@@ -32,7 +32,7 @@ import java.util.concurrent.TimeoutException;
  * deliberately not claimed as covered.
  */
 final class ApprovalGate {
-    private static final String TAG = "DroidPod";
+    private static final String TAG = "Dost";
     private static final ApprovalGate INSTANCE = new ApprovalGate();
     /** Untouched card: default-deny this long after it is shown. */
     static final long CLICK_WINDOW_MS = 10_000;
@@ -108,7 +108,7 @@ final class ApprovalGate {
         }
         if (floating == null) {
             throw BridgeException.notSent("approval_unavailable",
-                    "This action needs on-phone approval, but the DroidPod floating UI "
+                    "This action needs on-phone approval, but the Dost floating UI "
                             + "is not available (accessibility service off?). Nothing ran.");
         }
         CompletableFuture<String> decision = new CompletableFuture<>();
@@ -179,7 +179,7 @@ final class ApprovalGate {
                         return;
                     }
                     pump(floating, mine, decision);
-                }, "droidpod-approval-queue").start();
+                }, "dost-approval-queue").start();
                 return;
             }
             showing = true;

@@ -219,7 +219,7 @@ interface UiStrings {
         }
 
         static File locateResDir() {
-            String override = System.getProperty("droidpod.res.dir");
+            String override = System.getProperty("dost.res.dir");
             if (override != null && !override.isEmpty()) return new File(override);
             for (String path : new String[] {
                 "android-app/res",
@@ -233,7 +233,7 @@ interface UiStrings {
         }
 
         private static File locateDefaultXml() {
-            String override = System.getProperty("droidpod.strings.xml");
+            String override = System.getProperty("dost.strings.xml");
             if (override != null && !override.isEmpty()) return new File(override);
             return new File(locateResDir(), "values/strings.xml");
         }

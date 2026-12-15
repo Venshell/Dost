@@ -134,10 +134,10 @@ final class VirtualDisplayClient {
         synchronized (stderrTail) {
             stderrTail.clear();
         }
-        Thread reader = new Thread(() -> readLoop(spawned), "droidpod-vd-stdout");
+        Thread reader = new Thread(() -> readLoop(spawned), "dost-vd-stdout");
         reader.setDaemon(true);
         reader.start();
-        Thread errors = new Thread(() -> stderrLoop(spawned), "droidpod-vd-stderr");
+        Thread errors = new Thread(() -> stderrLoop(spawned), "dost-vd-stderr");
         errors.setDaemon(true);
         errors.start();
     }
@@ -392,7 +392,7 @@ final class VirtualDisplayClient {
                     // The next virtual tool will surface a dead probe.
                 }
             }
-        }, "droidpod-vd-idle");
+        }, "dost-vd-idle");
         watcher.setDaemon(true);
         watcher.start();
     }

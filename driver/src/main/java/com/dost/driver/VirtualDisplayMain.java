@@ -72,7 +72,7 @@ import org.json.JSONObject;
  * this file compiles against the public SDK.
  */
 public final class VirtualDisplayMain {
-    private static final String DISPLAY_NAME = "droidpod-virtual";
+    private static final String DISPLAY_NAME = "dost-virtual";
     private static final String SHELL_PACKAGE = "com.android.shell";
 
     // VirtualDisplay flag bits. The first four are public DisplayManager
@@ -326,7 +326,7 @@ public final class VirtualDisplayMain {
             }
             ensureContext();
 
-            HandlerThread thread = new HandlerThread("droidpod-vd-reader");
+            HandlerThread thread = new HandlerThread("dost-vd-reader");
             thread.start();
             ImageReader newReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
             newReader.setOnImageAvailableListener(r -> {
@@ -1172,7 +1172,7 @@ public final class VirtualDisplayMain {
                 // A refused read-back only loses the restore, not the paste.
             }
             try {
-                cm.setPrimaryClip(ClipData.newPlainText("droidpod", text));
+                cm.setPrimaryClip(ClipData.newPlainText("dost", text));
             } catch (Throwable t) {
                 throw new ProbeException("clipboard_unavailable",
                         "Clipboard write was refused: " + t.getMessage(), "not_sent");

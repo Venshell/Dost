@@ -12,12 +12,12 @@ import java.util.regex.Pattern;
 
 /**
  * What the user has set, as it is kept in SharedPreferences, and the values
- * among it that must never be read off DroidPod's own screen.
+ * among it that must never be read off Dost's own screen.
  */
 final class Prefs {
-    private static final String TAG = "DroidPod";
+    private static final String TAG = "Dost";
 
-    public static final String PREFS = "droidpod_prefs";
+    public static final String PREFS = "dost_prefs";
     public static final String KEY_HOSTNAME = "ts_hostname";
     public static final String KEY_AUTHKEY = "ts_authkey";
     public static final String KEY_PAIRING_CODE = "pairing_code";
@@ -64,7 +64,7 @@ final class Prefs {
      * Custom relay transport (fork-only): the phone dials out over WebSocket
      * to a user-run relay instead of (or alongside) Tailscale Funnel. The
      * device id and key are generated here; the key is a transport-layer
-     * credential only and is redacted from DroidPod's own screen like the
+     * credential only and is redacted from Dost's own screen like the
      * webhook secret. OAuth pairing is unchanged.
      */
     public static final String KEY_RELAY_ENABLED = "relay_enabled";
@@ -77,12 +77,12 @@ final class Prefs {
     public static final String BALL_SHAPE_ROUND = "round";
     public static final String BALL_SHAPE_SQUIRCLE = "squircle";
     public static final String BALL_SHAPE_BLOB = "blob";
-    public static final String DEFAULT_HOSTNAME = "droidpod";
+    public static final String DEFAULT_HOSTNAME = "dost";
     /** Set by MainActivity once the initial 5-step setup has completed at least once. */
     public static final String KEY_SETUP_COMPLETED = "setup_completed_once";
     static final String KEY_LAST_EXIT_TS = "last_seen_exit_ts";
     private static volatile Pattern pairingCodePattern;
-    /** The saved webhook URL and signing secret, blanked out of DroidPod's own screen like the code. */
+    /** The saved webhook URL and signing secret, blanked out of Dost's own screen like the code. */
     private static volatile String[] webhookRedactions = new String[0];
 
     /** The 6-digit code a client must enter on the OAuth consent page. Created on first use. */
@@ -129,7 +129,7 @@ final class Prefs {
     }
 
     /**
-     * Blanks the pairing code out of text read from DroidPod's own screen. A
+     * Blanks the pairing code out of text read from Dost's own screen. A
      * remote client that could read the code could pass it on and let someone
      * else pair, so no tool result may ever contain it.
      */
@@ -140,7 +140,7 @@ final class Prefs {
     }
 
     /**
-     * Everything that must not be read off DroidPod's own screen: the pairing
+     * Everything that must not be read off Dost's own screen: the pairing
      * code, and the webhook URL and signing secret. A webhook URL often carries
      * a token of its own, and the secret lets its holder forge deliveries.
      */

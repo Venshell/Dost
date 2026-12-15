@@ -45,7 +45,7 @@ public class BridgeException extends Exception {
 
     /**
      * A refusal made by a protection on the phone (pause, Sensitive App Guard,
-     * DroidPod's own screen). It always answers {@code not_sent}, read-only
+     * Dost's own screen). It always answers {@code not_sent}, read-only
      * tools included, so a client can tell it from a failure to read.
      */
     public static BridgeException guarded(String code, String message) {

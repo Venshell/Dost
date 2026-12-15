@@ -226,7 +226,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
 
     private void recheckAfterGlide() throws BridgeException {
         if (Prefs.isPaused(this)) {
-            throw BridgeException.guarded("paused", "DroidPod is paused on the phone.");
+            throw BridgeException.guarded("paused", "Dost is paused on the phone.");
         }
         guardScreen(true);
     }
@@ -705,7 +705,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
     /**
      * Refuses to read or touch the screen while a protected app is on it.
      *
-     * @param alsoOwnUi also refuse while DroidPod's own screen is showing. That
+     * @param alsoOwnUi also refuse while Dost's own screen is showing. That
      *     screen holds the pairing code and the switches for these very
      *     protections, so a client may read its (redacted) tree but never
      *     capture its pixels or operate it.
@@ -718,12 +718,12 @@ public class PhoneAccessibilityService extends AccessibilityService {
         for (AccessibilityWindowInfo w : ws) {
             if (BridgeService.PACKAGE.equals(windowPackage(w))) {
                 throw BridgeException.guarded("protected_ui",
-                        "DroidPod's own screen cannot be operated or captured remotely.");
+                        "Dost's own screen cannot be operated or captured remotely.");
             }
         }
     }
 
-    /** Text read from DroidPod's own windows, with the pairing code and the webhook settings blanked out. */
+    /** Text read from Dost's own windows, with the pairing code and the webhook settings blanked out. */
     static String ownSafe(AccessibilityNodeInfo n, String s) {
         if (s.isEmpty()) return s;
         CharSequence pkg = n.getPackageName();
@@ -1483,7 +1483,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
 
     /** One screenshot is encoded at a time, off the main thread. */
     private static final Executor SHOT_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "droidpod-screenshot");
+        Thread t = new Thread(r, "dost-screenshot");
         t.setDaemon(true);
         return t;
     });
@@ -1584,7 +1584,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
      * (the rect itself excluded, so a floating window inside it does not
      * sample itself). Returns an ARGB colour, or 0 when sampling is refused
      * or fails. Runs the same guards as a screenshot: a protected app on
-     * screen (or DroidPod's own screen) means no pixels are read at all.
+     * screen (or Dost's own screen) means no pixels are read at all.
      * The result is only ever used locally to pick a contrasting colour;
      * it is never logged or sent anywhere.
      */
@@ -2619,7 +2619,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
                     PowerManager.FULL_WAKE_LOCK
                             | PowerManager.ACQUIRE_CAUSES_WAKEUP
                             | PowerManager.ON_AFTER_RELEASE,
-                    "DroidPod:WakeLock");
+                    "Dost:WakeLock");
             wl.acquire(3000);
             long end = now() + 1500;
             while (!pm.isInteractive() && now() < end) sleep(50);

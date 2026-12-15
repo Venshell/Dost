@@ -34,6 +34,8 @@ import javax.crypto.spec.SecretKeySpec;
  *
  * <pre>
  * key      = SHA-256("droidpod-local-link-v1\n" + secret), used with AES-256-GCM
+ * (the droidpod- label strings are wire-protocol constants shared with the
+ * tsfunnel binary from upstream DroidPod; renaming them breaks the link)
  * sealed   = 12-byte nonce || GCM ciphertext and tag
  *
  * hello    POST /link/hello with X-Link-Nonce: random hex

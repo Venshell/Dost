@@ -2,7 +2,7 @@ package com.dost.driver;
 
 /**
  * Which condition, if any, is worth a heads-up notification: one that can
- * cut DroidPod off while the app is not open on screen. The most pressing
+ * cut Dost off while the app is not open on screen. The most pressing
  * one wins. Nothing here touches Android; the service posts the result.
  */
 final class Alerts {
@@ -24,7 +24,7 @@ final class Alerts {
 
     /**
      * @param setupDone whether the user has finished setup once
-     * @param batteryOk whether DroidPod is exempt from battery optimization
+     * @param batteryOk whether Dost is exempt from battery optimization
      * @param nowSeconds the wall clock, in seconds since the epoch
      * @return the alert to show, or null when nothing needs one
      */

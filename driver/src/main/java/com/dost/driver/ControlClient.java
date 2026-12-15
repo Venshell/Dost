@@ -18,7 +18,7 @@ final class ControlClient {
     private static final String LOCAL_CONTROL_BASE = "http://127.0.0.1:" + BridgeService.LOCAL_CONTROL_PORT;
 
     static final ExecutorService controlPool = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "droidpod-control");
+        Thread t = new Thread(r, "dost-control");
         t.setDaemon(true);
         return t;
     });

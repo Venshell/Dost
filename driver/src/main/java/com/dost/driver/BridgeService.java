@@ -35,12 +35,12 @@ import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 public class BridgeService extends Service {
-    private static final String TAG = "DroidPod";
+    private static final String TAG = "Dost";
     public static final String PACKAGE = "com.dost.driver";
     /** Restart tsfunnel even when hostname and auth key are unchanged (the UI's explicit restart). */
     public static final String EXTRA_FORCE_RESTART = "force_restart";
-    public static final String CHANNEL_ID = "droidpod_channel";
-    public static final String ALERT_CHANNEL_ID = "droidpod_alerts";
+    public static final String CHANNEL_ID = "dost_channel";
+    public static final String ALERT_CHANNEL_ID = "dost_alerts";
     private static final int ALERT_NOTIFICATION_ID = 2;
     static final int LOCAL_RPC_PORT = 18787;
     /** tsfunnel's loopback control API (connected clients, revoke, pause). */
@@ -64,7 +64,7 @@ public class BridgeService extends Service {
     private volatile ServerSocket rpcServer;
     private final ExecutorService rpcPool = Executors.newCachedThreadPool();
     final ScheduledExecutorService monitorScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "droidpod-monitor");
+        Thread t = new Thread(r, "dost-monitor");
         t.setDaemon(true);
         return t;
     });
@@ -153,7 +153,7 @@ public class BridgeService extends Service {
      * Reads Android's current Battery Saver and Data Saver flags. They are
      * reported in phone_status for reference only: a foreground service is
      * exempt from Data Saver, and the battery optimization exemption also keeps
-     * Battery Saver's network restriction off DroidPod (verified on device), so
+     * Battery Saver's network restriction off Dost (verified on device), so
      * neither one raises an alert. A missing battery exemption has its own.
      */
     public static void refreshPowerAndDataState(Context ctx) {
@@ -234,7 +234,7 @@ public class BridgeService extends Service {
 
     /**
      * Checks Android's process exit history (API 30+) to detect when the OS or
-     * OEM battery manager killed DroidPod in the background.
+     * OEM battery manager killed Dost in the background.
      */
     private void checkRecentBackgroundKill() {
         if (Build.VERSION.SDK_INT < 30) return;
@@ -327,7 +327,7 @@ public class BridgeService extends Service {
                     sleepMs(2000);
                 }
             }
-        }, "droidpod-rpc");
+        }, "dost-rpc");
         t.setDaemon(true);
         t.start();
     }
@@ -412,7 +412,7 @@ public class BridgeService extends Service {
         return b.setContentTitle(getString(R.string.app_name))
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
-                .setSmallIcon(R.drawable.ic_stat_droidpod)
+                .setSmallIcon(R.drawable.ic_stat_dost)
                 .setContentIntent(launchMainIntent(this))
                 .setOngoing(true)
                 .build();
@@ -420,7 +420,7 @@ public class BridgeService extends Service {
 
     /**
      * Posts or clears a heads-up alert notification when a condition can cut
-     * off DroidPod while the app is not open on screen.
+     * off Dost while the app is not open on screen.
      */
     public static void refreshAlertNotification(Context ctx) {
         if (ctx == null) return;
@@ -451,7 +451,7 @@ public class BridgeService extends Service {
             Notification notification = b.setContentTitle(alert.title)
                     .setContentText(alert.body)
                     .setStyle(new Notification.BigTextStyle().bigText(alert.body))
-                    .setSmallIcon(R.drawable.ic_stat_droidpod)
+                    .setSmallIcon(R.drawable.ic_stat_dost)
                     .setContentIntent(launchMainIntent(ctx))
                     .setAutoCancel(true)
                     .build();

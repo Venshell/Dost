@@ -26,7 +26,7 @@ import org.json.JSONObject;
  * the events it prints, and tells it when the phone's network changes.
  */
 final class TsSupervisor {
-    private static final String TAG = "DroidPod";
+    private static final String TAG = "Dost";
     private final BridgeService svc;
 
     TsSupervisor(BridgeService svc) {
@@ -83,6 +83,7 @@ final class TsSupervisor {
                         env.remove("RELAY_DEVICE_KEY");
                     }
                     // The kill switch has to hold across every restart of the child.
+                    // DROIDPOD_PAUSED is read by the tsfunnel binary (upstream name).
                     if (Prefs.isPaused(svc)) env.put("DROIDPOD_PAUSED", "1");
                     else env.remove("DROIDPOD_PAUSED");
                     env.put("HOME", svc.getFilesDir().getAbsolutePath());

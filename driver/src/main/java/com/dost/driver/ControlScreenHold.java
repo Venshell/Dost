@@ -42,7 +42,7 @@ final class ControlScreenHold {
                 // A service has no foreground Activity. No wake-up or on-after-release flags.
                 @SuppressWarnings("deprecation")
                 PowerManager.WakeLock display = power.newWakeLock(
-                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "DroidPod:Control");
+                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "Dost:Control");
                 display.setReferenceCounted(false);
                 lock = display;
             }

@@ -26,7 +26,7 @@ import org.json.JSONObject;
 
 /** Runs the actions tsfunnel asks for over the local RPC link, one input at a time. */
 final class RpcDispatcher {
-    private static final String TAG = "DroidPod";
+    private static final String TAG = "Dost";
     private final Context ctx;
 
     RpcDispatcher(Context ctx) {
@@ -94,7 +94,7 @@ final class RpcDispatcher {
         // the two ever disagree. Only the consent page's code lookup passes,
         // and tsfunnel does not approve anything while paused either.
         if (Prefs.isPaused(ctx) && !"pairing_code".equals(action)) {
-            return BridgeException.guarded("paused", "DroidPod is paused on the phone.").toJson(true);
+            return BridgeException.guarded("paused", "Dost is paused on the phone.").toJson(true);
         }
         if (!mutating) {
             boolean overlayStarted = startOverlay(ax, callerName, action);
@@ -384,7 +384,7 @@ final class RpcDispatcher {
             boolean reply = "reply_notification".equals(action);
             NotificationBridgeService ns = NotificationBridgeService.instance;
             if (ns == null) {
-                String msg = "Notification access is not enabled for DroidPod on the phone.";
+                String msg = "Notification access is not enabled for Dost on the phone.";
                 throw reply ? BridgeException.notSent("notification_listener_disabled", msg)
                         : BridgeException.failed("notification_listener_disabled", msg);
             }
@@ -410,10 +410,10 @@ final class RpcDispatcher {
 
         if (ax == null) {
             throw BridgeException.notSent("accessibility_disabled",
-                    "The DroidPod accessibility service is not enabled on the phone.");
+                    "The Dost accessibility service is not enabled on the phone.");
         }
 
-        // Reading the tree of DroidPod's own screen is allowed (the pairing code
+        // Reading the tree of Dost's own screen is allowed (the pairing code
         // is redacted); capturing its pixels or operating it is not.
         boolean readsTree = "get_tree".equals(action) || "wait".equals(action);
         if (readsTree || SCREEN_INPUTS.contains(action)) {
@@ -448,7 +448,7 @@ final class RpcDispatcher {
 
     /**
      * Shizuku-backed actions. Pause is enforced in dispatch() for every
-     * action; here the Sensitive App Guard and DroidPod's own screen get the
+     * action; here the Sensitive App Guard and Dost's own screen get the
      * same refusal as coordinate input, because shell can read and touch
      * whatever is on screen.
      */
@@ -460,7 +460,7 @@ final class RpcDispatcher {
             // Fail closed: without the accessibility service we cannot
             // verify what is on screen, so shell-class actions refuse.
             throw BridgeException.notSent("accessibility_disabled",
-                    "The DroidPod accessibility service is not enabled on the phone.");
+                    "The Dost accessibility service is not enabled on the phone.");
         }
         switch (action) {
             case "shell": {
@@ -474,7 +474,7 @@ final class RpcDispatcher {
             case "ui_dump": {
                 // uiautomator dump briefly suspends accessibility services;
                 // the dump file is read back and removed in the same command.
-                String dumpPath = "/data/local/tmp/droidpod-dump-"
+                String dumpPath = "/data/local/tmp/dost-dump-"
                         + java.util.UUID.randomUUID().toString().replace("-", "") + ".xml";
                 String cmd = "uiautomator dump " + dumpPath + " >/dev/null 2>&1; "
                         + "cat " + dumpPath + "; rm -f " + dumpPath;
@@ -520,7 +520,7 @@ final class RpcDispatcher {
             writeError = "no clipboard service";
         } else {
             try {
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("droidpod", text));
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("dost", text));
                 writeOk = true;
             } catch (Exception e) {
                 writeError = String.valueOf(e.getMessage());
@@ -567,7 +567,7 @@ final class RpcDispatcher {
      * card shows the frozen command; delegate mode still cards these (HIGH),
      * full mode skips. Ordinary commands are not gated.
      */
-    /** C3: shell must not read DroidPod's own data (prefs/pairing/keys). */
+    /** C3: shell must not read Dost's own data (prefs/pairing/keys). */
     private void refuseOwnDataAccess(String command) throws Exception {
         String c = command == null ? "" : command.toLowerCase(java.util.Locale.ROOT);
         String own = ctx.getPackageName().toLowerCase(java.util.Locale.ROOT);
@@ -575,11 +575,11 @@ final class RpcDispatcher {
                 || c.contains("run-as") || c.contains("cat ") || c.contains("cp ")
                 || c.contains("tar") || c.contains("base64") || c.contains("strings"))) {
             throw BridgeException.guarded("protected_ui",
-                    "Shell access to DroidPod's own data is refused.");
+                    "Shell access to Dost's own data is refused.");
         }
-        if (c.contains("shared_prefs") && c.contains("droidpod")) {
+        if (c.contains("shared_prefs") && c.contains("dost")) {
             throw BridgeException.guarded("protected_ui",
-                    "Shell access to DroidPod's own data is refused.");
+                    "Shell access to Dost's own data is refused.");
         }
     }
 
@@ -752,7 +752,7 @@ final class RpcDispatcher {
                 boolean guard = Prefs.sensitiveGuardEnabled(ctx);
                 if (ctx.getPackageName().equalsIgnoreCase(appQuery.trim())) {
                     throw BridgeException.guarded("protected_ui",
-                            "DroidPod itself cannot be opened on the virtual display.");
+                            "Dost itself cannot be opened on the virtual display.");
                 }
                 if (guard && SensitiveApps.isSensitive(appQuery.trim())) {
                     throw BridgeException.blockedApp(appQuery.trim());
@@ -763,7 +763,7 @@ final class RpcDispatcher {
                         ? aliasPkg : resolveApp(appQuery);
                 if (ctx.getPackageName().equals(targetPkg)) {
                     throw BridgeException.guarded("protected_ui",
-                            "DroidPod itself cannot be opened on the virtual display.");
+                            "Dost itself cannot be opened on the virtual display.");
                 }
                 if (guard && SensitiveApps.isSensitive(targetPkg)) {
                     throw BridgeException.blockedApp(targetPkg);
@@ -814,7 +814,7 @@ final class RpcDispatcher {
                 PhoneAccessibilityService ax = PhoneAccessibilityService.instance;
                 if (ax == null) {
                     throw BridgeException.notSent("accessibility_disabled",
-                            "The DroidPod accessibility service is not enabled on the phone.");
+                            "The Dost accessibility service is not enabled on the phone.");
                 }
                 JSONObject status = client.request("status", new JSONObject(), 10_000);
                 JSONObject out = ax.getVirtualTree(p, status.optInt("display_id", -1));
@@ -861,7 +861,7 @@ final class RpcDispatcher {
                     PhoneAccessibilityService ax = PhoneAccessibilityService.instance;
                     if (ax == null) {
                         throw BridgeException.notSent("accessibility_disabled",
-                                "The DroidPod accessibility service is not enabled on the phone.");
+                                "The Dost accessibility service is not enabled on the phone.");
                     }
                     JSONObject status = client.request("status", new JSONObject(), 10_000);
                     target = ax.virtualNodePoint(p, status.optInt("display_id", -1));
@@ -936,7 +936,7 @@ final class RpcDispatcher {
         VirtualVisible visible = fetchVirtualVisible(client);
         if (visible.ownActive) {
             throw BridgeException.guarded("protected_ui",
-                    "DroidPod itself is on the virtual display; refusing.");
+                    "Dost itself is on the virtual display; refusing.");
         }
         if (visible.note != null) {
             // Fail closed: cannot verify what is on the virtual display.

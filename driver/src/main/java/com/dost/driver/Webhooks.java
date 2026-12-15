@@ -14,7 +14,7 @@ import org.json.JSONObject;
 
 /** The one way a notification leaves the phone for the user's webhook, and the test delivery. */
 final class Webhooks {
-    private static final String TAG = "DroidPod";
+    private static final String TAG = "Dost";
 
     private static final int WEBHOOK_MAX_TEXT = 4000;
     private static final int WEBHOOK_MAX_TITLE = 300;
@@ -26,7 +26,7 @@ final class Webhooks {
      */
     private static final ExecutorService webhookPool = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(64), r -> {
-                Thread t = new Thread(r, "droidpod-webhook");
+                Thread t = new Thread(r, "dost-webhook");
                 t.setDaemon(true);
                 return t;
             }, new ThreadPoolExecutor.DiscardOldestPolicy());
@@ -50,7 +50,7 @@ final class Webhooks {
      * Pushes one notification to the configured webhook, unless something
      * says it must stay on the phone. All of the rules are here, in front of
      * the only code that hands a notification to tsfunnel: no webhook while
-     * paused, none for an app behind Sensitive App Guard, none for DroidPod
+     * paused, none for an app behind Sensitive App Guard, none for Dost
      * itself, and none for an app outside the user's package filter.
      *
      * @param notification id, package, title, text, timestamp, replyable and

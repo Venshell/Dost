@@ -46,7 +46,7 @@ import org.json.JSONObject;
  * virtual display only needs its cap raised, not a rewrite.
  */
 final class FloatingUi {
-    private static final String TAG = "DroidPod";
+    private static final String TAG = "Dost";
     static final String BALL_DIR = "ball";
     /** Icon states an agent may upload; the ball picks working/idle/default live. */
     static final String[] ICON_STATES =
@@ -56,7 +56,7 @@ final class FloatingUi {
     private final WindowManager wm;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService bg = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "droidpod-floating");
+        Thread t = new Thread(r, "dost-floating");
         t.setDaemon(true);
         return t;
     });

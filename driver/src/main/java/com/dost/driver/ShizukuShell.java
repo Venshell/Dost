@@ -65,7 +65,7 @@ final class ShizukuShell {
     static void requireReady(Context ctx) throws BridgeException {
         if (!Prefs.shizukuEnabled(ctx)) {
             throw BridgeException.notSent("shizuku_disabled",
-                    "The Shizuku backend is off. The user can enable it in DroidPod Settings.");
+                    "The Shizuku backend is off. The user can enable it in Dost Settings.");
         }
         if (!binderAlive()) {
             throw BridgeException.notSent("shizuku_unavailable",
@@ -73,7 +73,7 @@ final class ShizukuShell {
         }
         if (!permissionGranted()) {
             throw BridgeException.notSent("shizuku_permission_denied",
-                    "DroidPod has no Shizuku permission. The user can grant it in DroidPod Settings.");
+                    "Dost has no Shizuku permission. The user can grant it in Dost Settings.");
         }
     }
 
