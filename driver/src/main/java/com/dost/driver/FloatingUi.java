@@ -1267,6 +1267,10 @@ final class FloatingUi {
                     req.touched = true;
                     countdown.setText(R.string.approval_countdown_held);
                 }
+                // M2: each touch resets the policy 60s deadline.
+                if (req.onTouch != null) {
+                    try { req.onTouch.run(); } catch (Throwable ignored) {}
+                }
                 return false;
             };
             card.setOnTouchListener(touchMark);

@@ -9,5 +9,7 @@ android {
 }
 dependencies {
     implementation(project(":core-contract"))
+    implementation(project(":policy"))
+    implementation(project(":protocol"))
     implementation(files("libs/shizuku-api.jar", "libs/shizuku-aidl.jar", "libs/shizuku-provider.jar"))
 }

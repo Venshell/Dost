@@ -32,6 +32,9 @@ import java.util.concurrent.TimeoutException;
  * deliberately not claimed as covered.
  */
 final class ApprovalGate {
+    /** Set by the driver adapter while a policy-adjudicated call executes:
+     *  inner triggers must not raise a second card. */
+    static final ThreadLocal<Boolean> POLICY_APPROVED = new ThreadLocal<>();
     private static final String TAG = "Dost";
     private static final ApprovalGate INSTANCE = new ApprovalGate();
     /** Untouched card: default-deny this long after it is shown. */
@@ -55,6 +58,8 @@ final class ApprovalGate {
         volatile Runnable dismissUi;
         /** Set by the UI on first touch: user is considering, stop the clock. */
         volatile boolean touched;
+        /** M2: every card touch, for the policy 60s-deadline reset. */
+        volatile Runnable onTouch;
         /** When the card became visible (0 while queued). */
         volatile long shownAtMs;
 
@@ -76,15 +81,20 @@ final class ApprovalGate {
 
     synchronized void attachUi(FloatingUi floatingUi) {
         ui = floatingUi;
+        GuardWiring wiring = GuardWiring.peek();
+        if (wiring != null) wiring.attachUi(floatingUi);
     }
 
     synchronized void detachUi(FloatingUi floatingUi) {
         if (ui == floatingUi) ui = null;
+        GuardWiring wiring = GuardWiring.peek();
+        if (wiring != null) wiring.detachUi(floatingUi);
     }
 
     /** True while an approval card is waiting on the user (ball expression). */
     synchronized boolean hasPending() {
-        return showing || !queue.isEmpty();
+        GuardWiring wiring = GuardWiring.peek();
+        return wiring != null ? wiring.hasPendingApproval() : (showing || !queue.isEmpty());
     }
 
     /**
@@ -93,72 +103,27 @@ final class ApprovalGate {
      * so the tool result carries a clear error code and nothing ran.
      */
     void requireApproval(Context ctx, Request req) throws BridgeException {
-        String mode = Prefs.approvalMode(ctx);
-        if (Prefs.APPROVAL_FULL.equals(mode)) {
-            Log.i(TAG, "approval auto (full mode): " + req.title);
-            return;
-        }
-        if (Prefs.APPROVAL_DELEGATE.equals(mode) && req.risk == Risk.LOW) {
-            Log.i(TAG, "approval auto (delegate, low risk): " + req.title);
-            return;
-        }
-        FloatingUi floating;
-        synchronized (this) {
-            floating = ui;
-        }
-        if (floating == null) {
+        // M2: adjudication and clocks live in :policy. This gate is only a
+        // trigger shim for driver-internal call sites.
+        if (Boolean.TRUE.equals(POLICY_APPROVED.get())) return;
+        GuardWiring wiring = GuardWiring.peek();
+        if (wiring == null) {
             throw BridgeException.notSent("approval_unavailable",
-                    "This action needs on-phone approval, but the Dost floating UI "
-                            + "is not available (accessibility service off?). Nothing ran.");
+                    "Approval UI is not ready. Nothing ran.");
         }
-        CompletableFuture<String> decision = new CompletableFuture<>();
-        long startMs = System.currentTimeMillis();
-        synchronized (this) {
-            queue.addLast(req);
+        wiring.syncPolicyFromPrefs();
+        com.dost.contract.ToolResult result = wiring.policy.requestApproval(
+                req.title, req.detail, req.consequence, req.sourceLabel,
+                req.risk == Risk.HIGH ? com.dost.contract.RiskLevel.SENSITIVE
+                        : com.dost.contract.RiskLevel.WRITE);
+        if (result instanceof com.dost.contract.ToolResult.Err) {
+            com.dost.contract.ToolResult.Err err = (com.dost.contract.ToolResult.Err) result;
+            String code = err.getError().getCode();
+            String legacy = code.contains("TIMEOUT") ? "approval_timeout"
+                    : code.contains("GUARD_UNAVAILABLE") ? "approval_unavailable"
+                    : "approval_denied";
+            throw BridgeException.notSent(legacy, err.getMessage());
         }
-        pump(floating, req, decision);
-        String outcome;
-        try {
-            while (true) {
-                try {
-                    outcome = decision.get(250, TimeUnit.MILLISECONDS);
-                    break;
-                } catch (TimeoutException tick) {
-                    if (req.touched) continue; // user is reading: no cap
-                    long now = System.currentTimeMillis();
-                    long deadline = startMs + TOTAL_CAP_MS;
-                    if (req.shownAtMs > 0) {
-                        deadline = Math.min(deadline, req.shownAtMs + CLICK_WINDOW_MS);
-                    }
-                    if (now < deadline) continue;
-                    if (req.dismissUi != null) {
-                        try { req.dismissUi.run(); } catch (Throwable ignored) {}
-                    }
-                    synchronized (this) {
-                        queue.remove(req);
-                        showing = false;
-                    }
-                    throw BridgeException.notSent("approval_timeout",
-                            "The user did not touch the approval card within "
-                                    + (CLICK_WINDOW_MS / 1000)
-                                    + "s, so it was denied by default. Nothing ran.");
-                }
-            }
-        } catch (BridgeException e) {
-            throw e;
-        } catch (Exception e) {
-            throw BridgeException.notSent("approval_denied",
-                    "Approval was interrupted. Nothing ran.");
-        }
-        if ("unavailable".equals(outcome)) {
-            throw BridgeException.notSent("approval_unavailable",
-                    "The approval card could not be shown on the phone. Nothing ran.");
-        }
-        if (!"approved".equals(outcome)) {
-            throw BridgeException.notSent("approval_denied",
-                    "The user rejected this action on the phone. Nothing ran.");
-        }
-        Log.i(TAG, "approval granted: " + req.title);
     }
 
     /** Shows queued cards one at a time, in arrival order. */
