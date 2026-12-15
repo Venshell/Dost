@@ -4,3 +4,5 @@ build/
 local.properties
 driver/src/main/jniLibs/
 *.keystore
+.gradle-home/
+.kotlin/
