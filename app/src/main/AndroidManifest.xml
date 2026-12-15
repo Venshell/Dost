@@ -64,6 +64,14 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name="com.dost.driver.KeepAlive"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.dost.app.WATCHDOG" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name="com.dost.app.DostAccessibilityService"
             android:exported="true"

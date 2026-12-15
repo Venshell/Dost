@@ -191,6 +191,7 @@ public class BridgeService extends Service {
         refreshPowerAndDataState(this);
         checkRecentBackgroundKill();
         if (Prefs.isPaused(this)) postStatus();
+        GuardWiring.get(this, rpc);
         supervisor.registerNetworkCallback();
         registerPowerReceivers();
         startLocalRpcServer();
@@ -201,7 +202,63 @@ public class BridgeService extends Service {
             if (!running) return;
             ControlClient.syncControl(getApplicationContext());
         }, 1, 5, TimeUnit.MINUTES);
+        // M2 keep-alive health loop (30s): funnel/ts liveness with backoff,
+        // notification-listener rebind, policy lease tick, live notification.
+        monitorScheduler.scheduleWithFixedDelay(this::healthTick, 30, 30, TimeUnit.SECONDS);
+        KeepAlive.schedule(this);
+        startupSelfClean();
         refreshAlertNotification(this);
+    }
+
+    private volatile long funnelDownSinceMs = 0L;
+    private volatile long lastFunnelRestartMs = 0L;
+    private volatile int funnelRestartBackoffSec = 5;
+
+    /** Plan §5.3/§5.4: detect, recover with backoff, audit via log. */
+    private void healthTick() {
+        if (!running) return;
+        try {
+            GuardWiring wiring = GuardWiring.peek();
+            if (wiring != null) wiring.policy.tick();
+            NotificationBridgeService.ensureBound(this);
+            BridgeState st = BridgeState.get();
+            long now = SystemClock.elapsedRealtime();
+            if (st.funnelReady && supervisor.isTsAlive()) {
+                funnelDownSinceMs = 0L;
+                funnelRestartBackoffSec = 5;
+            } else {
+                if (funnelDownSinceMs == 0L) funnelDownSinceMs = now;
+                boolean tsDead = !supervisor.isTsAlive();
+                boolean stale = now - funnelDownSinceMs > 90_000L;
+                if ((tsDead || stale) && now - lastFunnelRestartMs
+                        >= funnelRestartBackoffSec * 1000L) {
+                    Log.w(TAG, "health: funnel down (tsAlive=" + supervisor.isTsAlive()
+                            + " ready=" + st.funnelReady + "), restarting ts, backoff="
+                            + funnelRestartBackoffSec + "s");
+                    lastFunnelRestartMs = now;
+                    funnelRestartBackoffSec = Math.min(120, funnelRestartBackoffSec * 2);
+                    supervisor.restartTsProcess();
+                }
+            }
+            postStatus();
+        } catch (Throwable t) {
+            Log.w(TAG, "healthTick failed: " + t.getClass().getSimpleName());
+        }
+    }
+
+    /** Plan §5.4: clear zombie virtual display / stale leases on start. */
+    private void startupSelfClean() {
+        try {
+            JSONObject out = rpc.dispatch("virtual_status", new JSONObject(),
+                    SystemClock.uptimeMillis() + 5_000, "", 0L);
+            if (out.optBoolean("running", false) || out.has("display_id")) {
+                Log.i(TAG, "startup self-clean: stopping residual virtual display");
+                rpc.dispatch("virtual_stop", new JSONObject(),
+                        SystemClock.uptimeMillis() + 5_000, "", 0L);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "startup self-clean skipped: " + t.getClass().getSimpleName());
+        }
     }
 
     private void registerPowerReceivers() {
@@ -267,6 +324,16 @@ public class BridgeService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && "com.dost.app.PAUSE".equals(intent.getAction())) {
+            setPaused(this, true);
+            return START_STICKY;
+        }
+        if (intent != null && "com.dost.app.KICK_CLIENTS".equals(intent.getAction())) {
+            ControlClient.controlPool.execute(() -> {
+                try { ControlClient.revokeAll(); } catch (Exception ignored) {}
+            });
+            return START_STICKY;
+        }
         if (intent != null) {
             SharedPreferences sp = getSharedPreferences(Prefs.PREFS, MODE_PRIVATE);
             boolean changed = intent.getBooleanExtra(EXTRA_FORCE_RESTART, false);
@@ -350,7 +417,7 @@ public class BridgeService extends Service {
                     // Set here on every request, so a client cannot name another one in its arguments.
                     params.put(RpcDispatcher.PARAM_CALLER_ID, req.optString("caller_id", ""));
                     long leaseTtlMs = Math.max(0L, req.optLong("lease_ttl_ms", 0L));
-                    JSONObject result = rpc.dispatch(action, params, SystemClock.uptimeMillis() + budget, callerName, leaseTtlMs);
+                    JSONObject result = GuardWiring.get(this, rpc).dispatchLegacy(action, params, SystemClock.uptimeMillis() + budget, callerName, leaseTtlMs);
                     resp.put("ok", true);
                     resp.put("result", result);
                 } catch (Exception e) {
@@ -409,12 +476,30 @@ public class BridgeService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
+        String live = text;
+        GuardWiring wiring = GuardWiring.peek();
+        if (wiring != null) {
+            com.dost.contract.LeaseState lease = wiring.policy.leaseState();
+            live = text + " · " + wiring.policy.policy().name()
+                    + (lease.getVirtualDisplayId() != null
+                            ? " · virtual display #" + lease.getVirtualDisplayId() : "");
+        }
+        Intent pauseIntent = new Intent(this, BridgeService.class)
+                .setAction("com.dost.app.PAUSE");
+        Intent kickIntent = new Intent(this, BridgeService.class)
+                .setAction("com.dost.app.KICK_CLIENTS");
         return b.setContentTitle(getString(R.string.app_name))
-                .setContentText(text)
-                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentText(live)
+                .setStyle(new Notification.BigTextStyle().bigText(live))
                 .setSmallIcon(R.drawable.ic_stat_dost)
                 .setContentIntent(launchMainIntent(this))
                 .setOngoing(true)
+                .addAction(new Notification.Action.Builder(null, "Pause",
+                        PendingIntent.getService(this, 11, pauseIntent,
+                                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build())
+                .addAction(new Notification.Action.Builder(null, "Kick clients",
+                        PendingIntent.getService(this, 12, kickIntent,
+                                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build())
                 .build();
     }
 

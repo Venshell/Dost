@@ -149,6 +149,11 @@ final class TsSupervisor {
         t.start();
     }
 
+    boolean isTsAlive() {
+        Process p = tsProcess;
+        return p != null && p.isAlive();
+    }
+
     void restartTsProcess() {
         Process p = tsProcess;
         if (p != null) {

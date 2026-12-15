@@ -1,0 +1,17 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Layer dependency check (protocol/policy must not reach driver)
+        run: |
+          ! grep -rn "com.dost.driver" protocol/src policy/src core-contract/src
+          ! grep -rn "project(\":driver\")" protocol/build.gradle.kts policy/build.gradle.kts core-contract/build.gradle.kts
+      - name: Guard + protocol tests
+        run: ./gradlew :policy:test :protocol:test
+      - name: Assemble debug
+        run: ./gradlew :app:assembleDebug
