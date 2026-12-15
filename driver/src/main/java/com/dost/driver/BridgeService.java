@@ -202,9 +202,10 @@ public class BridgeService extends Service {
             if (!running) return;
             ControlClient.syncControl(getApplicationContext());
         }, 1, 5, TimeUnit.MINUTES);
-        // M2 keep-alive health loop (30s): funnel/ts liveness with backoff,
+        // Keep-alive health loop (5s): funnel/ts liveness with backoff,
         // notification-listener rebind, policy lease tick, live notification.
-        monitorScheduler.scheduleWithFixedDelay(this::healthTick, 30, 30, TimeUnit.SECONDS);
+        // 5s so a dead ts child or dropped funnel is caught in seconds.
+        monitorScheduler.scheduleWithFixedDelay(this::healthTick, 5, 5, TimeUnit.SECONDS);
         KeepAlive.schedule(this);
         startupSelfClean();
         refreshAlertNotification(this);
@@ -212,7 +213,8 @@ public class BridgeService extends Service {
 
     private volatile long funnelDownSinceMs = 0L;
     private volatile long lastFunnelRestartMs = 0L;
-    private volatile int funnelRestartBackoffSec = 5;
+    private volatile int funnelRestartBackoffSec = 2;
+    private volatile long lastStatusPostMs = 0L;
 
     /** Plan §5.3/§5.4: detect, recover with backoff, audit via log. */
     private void healthTick() {
@@ -225,22 +227,27 @@ public class BridgeService extends Service {
             long now = SystemClock.elapsedRealtime();
             if (st.funnelReady && supervisor.isTsAlive()) {
                 funnelDownSinceMs = 0L;
-                funnelRestartBackoffSec = 5;
+                funnelRestartBackoffSec = 2;
             } else {
                 if (funnelDownSinceMs == 0L) funnelDownSinceMs = now;
                 boolean tsDead = !supervisor.isTsAlive();
-                boolean stale = now - funnelDownSinceMs > 90_000L;
+                boolean stale = now - funnelDownSinceMs > 20_000L;
                 if ((tsDead || stale) && now - lastFunnelRestartMs
                         >= funnelRestartBackoffSec * 1000L) {
                     Log.w(TAG, "health: funnel down (tsAlive=" + supervisor.isTsAlive()
                             + " ready=" + st.funnelReady + "), restarting ts, backoff="
                             + funnelRestartBackoffSec + "s");
                     lastFunnelRestartMs = now;
-                    funnelRestartBackoffSec = Math.min(120, funnelRestartBackoffSec * 2);
+                    funnelRestartBackoffSec = Math.min(30, funnelRestartBackoffSec * 2);
                     supervisor.restartTsProcess();
                 }
             }
-            postStatus();
+            // Notification refresh throttled: the tick is 5s, the shade
+            // does not need reposting that often.
+            if (now - lastStatusPostMs >= 30_000L) {
+                lastStatusPostMs = now;
+                postStatus();
+            }
         } catch (Throwable t) {
             Log.w(TAG, "healthTick failed: " + t.getClass().getSimpleName());
         }
@@ -589,7 +596,21 @@ public class BridgeService extends Service {
     }
 
     @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // Swipe-away on OEM builds often kills the process right after;
+        // arm the ~1s restart alarm and try an immediate re-entry.
+        Log.w(TAG, "task removed; arming fast restart");
+        KeepAlive.scheduleSoon(this);
+        ensureStarted(this);
+        super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
     public void onDestroy() {
+        // No code path stops this service deliberately, so destroy means
+        // system reclaim: arm the fast restart (force-stop cancels alarms,
+        // so user intent still wins).
+        KeepAlive.scheduleSoon(this);
         running = false;
         if (instance == this) instance = null;
         BridgeState.update(bs -> {

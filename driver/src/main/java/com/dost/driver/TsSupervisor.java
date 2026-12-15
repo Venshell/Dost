@@ -142,7 +142,8 @@ final class TsSupervisor {
                     Log.e(TAG, "tsfunnel supervisor error", e);
                     svc.updateStatus(svc.getString(R.string.status_supervisor_error, e.getMessage()));
                 }
-                BridgeService.sleepMs(3000);
+                // Fast relaunch: child death is the common funnel drop.
+                BridgeService.sleepMs(500);
             }
         });
         t.setDaemon(true);

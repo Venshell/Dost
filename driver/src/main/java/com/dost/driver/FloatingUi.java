@@ -491,9 +491,8 @@ final class FloatingUi {
      * from nasawz/GrokBot (grokbot_widget, BSD-3-Clause; see
      * GrokBotData.java for the notice). Rendering here is original Java
      * Canvas code: dark/flat single-colour silhouette, light capsule eyes
-     * clipped by the body, expression morph by ring interpolation,
-     * thinking morph into three dots masked by a blink. Shape and colour
-     * remain user settings.
+     * clipped by the body, expression morph by ring interpolation.
+     * Shape and colour remain user settings.
      */
     static final class ExpressionBallView extends View {
         static final int STATE_IDLE = 0;
@@ -521,6 +520,9 @@ final class FloatingUi {
         private long nextGazeAt;
         private long nextBlinkAt;
         private long blinkStartAt;
+        private long lastFrameAt;
+        /** Natural blink: ~105ms close, ~45ms hold, ~150ms open. */
+        private static final long BLINK_MS = 300;
         private long nextExpressionAt;
         private boolean animating;
         private boolean ringsInit;
@@ -584,8 +586,16 @@ final class FloatingUi {
                     gazeTargetX = (float) (Math.random() * 2 - 1);
                     gazeTargetY = (float) (Math.random() * 1.2 - 0.6);
                 }
-                gazeX += (gazeTargetX - gazeX) * 0.18f;
-                gazeY += (gazeTargetY - gazeY) * 0.18f;
+                // Frame-rate independent smoothing (16ms frames while
+                // blinking, 50ms otherwise): scale factors by elapsed time.
+                float dt = lastFrameAt == 0 ? 50f
+                        : Math.max(8f, Math.min(100f, now - lastFrameAt));
+                lastFrameAt = now;
+                float gazeK = 1f - (float) Math.pow(1f - 0.18f, dt / 50f);
+                float morphK = 1f - (float) Math.pow(1f - 0.22f, dt / 50f);
+                float colorK = 1f - (float) Math.pow(1f - 0.16f, dt / 50f);
+                gazeX += (gazeTargetX - gazeX) * gazeK;
+                gazeY += (gazeTargetY - gazeY) * gazeK;
                 // Damped-spring-like morph toward the target expression.
                 float[][][] target = GrokBotData.PARALLEL_EXPRESSIONS[expressionIndex];
                 if (!ringsInit) {
@@ -598,14 +608,17 @@ final class FloatingUi {
                 } else {
                     for (int e = 0; e < 2; e++)
                         for (int i = 0; i < 48; i++) {
-                            rings[e][i][0] += (target[e][i][0] - rings[e][i][0]) * 0.22f;
-                            rings[e][i][1] += (target[e][i][1] - rings[e][i][1]) * 0.22f;
+                            rings[e][i][0] += (target[e][i][0] - rings[e][i][0]) * morphK;
+                            rings[e][i][1] += (target[e][i][1] - rings[e][i][1]) * morphK;
                         }
                 }
-                shownBody = lerpColor(shownBody, color, 0.16f);
-                shownEyes = lerpColor(shownEyes, eyeColor, 0.16f);
+                shownBody = lerpColor(shownBody, color, colorK);
+                shownEyes = lerpColor(shownEyes, eyeColor, colorK);
                 invalidate();
-                postDelayed(this, 50);
+                // 60fps through the blink so the lid motion is smooth;
+                // 20fps is plenty for the slow morph/gaze otherwise.
+                boolean blinking = blinkStartAt != 0 && now - blinkStartAt < BLINK_MS;
+                postDelayed(this, blinking ? 16 : 50);
             }
         };
 
@@ -613,6 +626,33 @@ final class FloatingUi {
         protected void onVisibilityChanged(View changed, int visibility) {
             super.onVisibilityChanged(changed, visibility);
             if (visibility == VISIBLE) startAnim();
+        }
+
+        /**
+         * Eyelid openness 1 (open) to 0.06 (closed) over BLINK_MS:
+         * smoothstep close over the first 35%, brief hold, slower
+         * smoothstep open over the last 50% — the asymmetry and easing
+         * are what make it read as a blink instead of a flicker.
+         */
+        private float blinkOpenness(long now) {
+            if (blinkStartAt == 0) return 1f;
+            long age = now - blinkStartAt;
+            if (age < 0 || age >= BLINK_MS) return 1f;
+            float t = age / (float) BLINK_MS;
+            float closed;
+            if (t < 0.35f) {
+                closed = smoothstep(t / 0.35f);
+            } else if (t < 0.5f) {
+                closed = 1f;
+            } else {
+                closed = 1f - smoothstep((t - 0.5f) / 0.5f);
+            }
+            return 1f - closed * 0.94f;
+        }
+
+        private static float smoothstep(float x) {
+            x = clamp(x, 0f, 1f);
+            return x * x * (3f - 2f * x);
         }
 
         private int shapeIndex() {
@@ -654,24 +694,7 @@ final class FloatingUi {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(body);
 
-            // Thinking morph into three dots, blink-masked at both ends.
-            float dots = 0f;
-            if (state == STATE_WORKING) {
-                long phase = now % 5200;
-                if (phase > 3600 && phase < 5000) {
-                    dots = phase < 3900 ? (phase - 3600) / 300f
-                            : phase > 4700 ? (5000 - phase) / 300f : 1f;
-                }
-            }
             float fc = GrokBotData.FACE_CENTER;
-            if (dots > 0.5f) {
-                for (int i = -1; i <= 1; i++) {
-                    float bounce = (float) Math.abs(Math.sin(now / 180f + i * 1.1f)) * 14f;
-                    canvas.drawCircle(fc + i * 62f, fc - bounce, 26f, paint);
-                }
-                canvas.restore();
-                return;
-            }
 
             int si = shapeIndex();
             float[] sh = GrokBotData.SHAPES[si];
@@ -693,14 +716,7 @@ final class FloatingUi {
             float radius = 105f * Math.min(sh[2], sh[3]);
             float gazeDx = clamp(gazeX, -1, 1) * 13.2f;
             float gazeDy = clamp(gazeY, -1, 1) * 8.4f;
-            long blinkAge = now - blinkStartAt;
-            float blinkScale = 1f;
-            boolean morphBlink = state == STATE_WORKING
-                    && (now % 5200) > 3500 && (now % 5200) < 5100;
-            if (morphBlink) blinkScale = 0.06f;
-            else if (blinkAge < 180) {
-                blinkScale = 1f - (float) Math.sin(blinkAge / 180f * Math.PI) * 0.94f;
-            }
+            float blinkScale = blinkOpenness(now);
             paint.setColor(shownEyes);
             for (int e = 0; e < 2; e++) {
                 // Face correction, then sphere projection (geometry.dart).

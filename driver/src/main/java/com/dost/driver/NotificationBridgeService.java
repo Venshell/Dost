@@ -178,6 +178,12 @@ public class NotificationBridgeService extends NotificationListenerService {
     public void onListenerConnected() {
         super.onListenerConnected();
         instance = this;
+        // Second system-bound anchor (besides accessibility): the system
+        // rebinds this listener after process death, so revive the bridge
+        // here too if it is not already running.
+        if (!BridgeState.get().serviceRunning) {
+            BridgeService.ensureStarted(this);
+        }
         try {
             StatusBarNotification[] active = getActiveNotifications();
             protectedByKey.clear();
@@ -196,6 +202,7 @@ public class NotificationBridgeService extends NotificationListenerService {
     public void onListenerDisconnected() {
         super.onListenerDisconnected();
         if (instance == this) instance = null;
+        ensureBound(this);
     }
 
     @Override
