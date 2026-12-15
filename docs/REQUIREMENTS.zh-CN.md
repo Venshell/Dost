@@ -63,3 +63,4 @@ Dost = 朋友（印地语/乌尔都语）+ do sth.（do something）。开源 MI
 - UI 原生 Kotlin+Compose；上游一次性 Hard Fork+cherry-pick，不长期 rebase
 - v0.1：四层+Tier1/2+虚拟屏+授权卡堆叠+悬浮球+租约+中文输入+wait+policy/state+局域网配对直连；5 条发布硬门槛（防自点跨屏冻结/租约回收/小窗关闭真销毁/跨屏卡上下文/常驻可见性）
 - v0.2：root 受控原语+SurfaceControl、摄像头麦克风感知、Set-of-Mark、routine；v0.3：E2EE relay、入口全家桶
+- UI 设计语言（2026-12-15 用户定）：参考 Google Material（Material You）与 MIUIX（小米 HyperOS 设计语言），Compose 实现；悬浮球/小窗/授权卡走 MIUIX 式圆角与动效，设置与向导走 Material 规范。
