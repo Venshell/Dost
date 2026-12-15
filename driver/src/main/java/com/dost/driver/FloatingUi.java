@@ -65,7 +65,7 @@ final class FloatingUi {
     private FrameLayout ballView;
     private ImageView ballIcon;
     private ExpressionBallView ballFace;
-    private OutlineView ballOutline;
+    private FullModeDotView ballDot;
     private WindowManager.LayoutParams ballLp;
     private boolean ballShown;
     private boolean destroyed;
@@ -228,12 +228,12 @@ final class FloatingUi {
         }
         ballView.setAlpha(Prefs.ballAlphaPercent(service) / 100f);
         ballView.setVisibility(suppressedForScreenshot ? View.INVISIBLE : View.VISIBLE);
-        // No status ring: state is carried by the ball itself
-        // (expression/motion/dimming); only the contrast outline and,
-        // in full-approval mode, a small red dot remain.
-        ballOutline.setState(
-                Prefs.APPROVAL_FULL.equals(Prefs.approvalMode(service)),
-                bgKnown ? (bgDark ? 0xFFF5F2EA : 0xFF14161A) : 0xFF8A8F98);
+        // No status ring or contrast outline: the ball body inverts
+        // against the sampled background itself. State is carried by
+        // the ball (expression/motion/dimming); only the small red
+        // dot in full-approval mode remains.
+        ballDot.setFullMode(
+                Prefs.APPROVAL_FULL.equals(Prefs.approvalMode(service)));
         int expr = expressionState();
         if (ballIcon != null) {
             boolean dimmed = expr == ExpressionBallView.STATE_PAUSED
@@ -250,7 +250,7 @@ final class FloatingUi {
             // Dark background -> light body with dark eyes; light
             // background -> the user's colour (darkened if it is itself
             // pale) with light eyes. Before the first sample the user's
-            // colour stands, with the contrast outline as the fallback.
+            // colour stands.
             int body = userColor;
             int eyes = 0xFFFFFDF7;
             if (bgKnown && bgDark) {
@@ -285,8 +285,8 @@ final class FloatingUi {
         ballView = new FrameLayout(service);
         ballView.setContentDescription(service.getString(R.string.ball_desc));
         // No background: a transparent icon must show through, not sit on a
-        // coloured disc. Only a thin contrast outline (added last) sits
-        // outside the icon/face; there is no status ring.
+        // coloured disc. Only the full-approval red dot (added last) sits
+        // outside the icon/face; there is no status ring or outline.
         int ballSize = dp(Prefs.ballSizeDp(service));
         int inset = Math.max(2, Math.round(ballSize * 0.03f));
         ballIcon = new ImageView(service);
@@ -305,8 +305,8 @@ final class FloatingUi {
         FrameLayout.LayoutParams faceLp = new FrameLayout.LayoutParams(-1, -1);
         faceLp.setMargins(inset, inset, inset, inset);
         ballView.addView(ballFace, faceLp);
-        ballOutline = new OutlineView(service);
-        ballView.addView(ballOutline, new FrameLayout.LayoutParams(-1, -1));
+        ballDot = new FullModeDotView(service);
+        ballView.addView(ballDot, new FrameLayout.LayoutParams(-1, -1));
         ballLp = overlayParams(ballSize, ballSize);
         ballLp.gravity = Gravity.TOP | Gravity.START;
         ballLp.x = dp(12);
@@ -887,24 +887,21 @@ final class FloatingUi {
     }
 
     /**
-     * Contrast outline + shadow only (no status ring): separates the ball
-     * from any background, sampled or not. Full-approval mode adds a
-     * small red dot at the top-right; all other state is expressed by
-     * the ball itself.
+     * Full-approval red dot only (no status ring, no contrast outline:
+     * the ball body inverts against the sampled background itself).
+     * All other state is expressed by the ball itself.
      */
-    private static final class OutlineView extends View {
+    private static final class FullModeDotView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private int outline = 0xFF8A8F98;
         private boolean fullMode;
 
-        OutlineView(Context ctx) {
+        FullModeDotView(Context ctx) {
             super(ctx);
         }
 
-        void setState(boolean fullMode, int outline) {
-            if (this.fullMode != fullMode || this.outline != outline) {
+        void setFullMode(boolean fullMode) {
+            if (this.fullMode != fullMode) {
                 this.fullMode = fullMode;
-                this.outline = outline;
                 invalidate();
             }
         }
@@ -912,28 +909,18 @@ final class FloatingUi {
         @Override
         protected void onDraw(Canvas canvas) {
           try {
+            if (!fullMode) return;
             float w = getWidth();
-            float h = getHeight();
-            float stroke = Math.max(2f, w * 0.03f);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(stroke);
-            paint.setColor(outline);
-            paint.setShadowLayer(Math.max(2f, w * 0.04f), 0, Math.max(1f, w * 0.015f),
-                    0x66000000);
-            canvas.drawCircle(w / 2, h / 2, Math.min(w, h) / 2 - stroke / 2, paint);
-            paint.clearShadowLayer();
-            if (fullMode) {
-                paint.setStyle(Paint.Style.FILL);
-                float r = Math.max(3f, w * 0.07f);
-                float cx = w - r * 1.4f;
-                float cy = r * 1.4f;
-                paint.setColor(0xFFFFFFFF);
-                canvas.drawCircle(cx, cy, r * 1.35f, paint);
-                paint.setColor(0xFFF85149);
-                canvas.drawCircle(cx, cy, r, paint);
-            }
+            paint.setStyle(Paint.Style.FILL);
+            float r = Math.max(3f, w * 0.07f);
+            float cx = w - r * 1.4f;
+            float cy = r * 1.4f;
+            paint.setColor(0xFFFFFFFF);
+            canvas.drawCircle(cx, cy, r * 1.35f, paint);
+            paint.setColor(0xFFF85149);
+            canvas.drawCircle(cx, cy, r, paint);
           } catch (Throwable t) {
-            Log.e(TAG, "ball outline draw failed", t);
+            Log.e(TAG, "ball dot draw failed", t);
           }
         }
     }
