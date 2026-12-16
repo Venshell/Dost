@@ -14,10 +14,14 @@ import (
 )
 
 const (
-	keyExpiryWarnWindow  = 14 * 24 * time.Hour
-	watchdogPollInterval = 30 * time.Second
-	watchdogRebindAfter  = 60 * time.Second
-	watchdogRestartAfter = 3 * time.Minute
+	keyExpiryWarnWindow = 14 * 24 * time.Hour
+	// Tight on purpose: while the node is offline the Funnel edge answers
+	// agents 503, so detection + rebind + restart should land in about a
+	// minute, not three. Rebind is cheap and hostOnline gates the timers
+	// while the phone itself has no network.
+	watchdogPollInterval = 10 * time.Second
+	watchdogRebindAfter  = 20 * time.Second
+	watchdogRestartAfter = 75 * time.Second
 )
 
 // watchdogRecheckDelays are the extra status reads after a network rebind,

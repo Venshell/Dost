@@ -16,11 +16,13 @@ import android.util.Log;
  * Tier 1 (accessibility): START_STICKY foreground service + system rebind
  * of the accessibility and notification-listener services (each revives
  * the bridge on connect) + BootReceiver + 1s restart alarm + 60s watchdog.
- * Tier 2 (Shizuku shell): watchdog tightens to 30s and the shell assists
- * revival (am start-foreground-service bypasses background-start limits).
- * Tier 3 (root uid 0): watchdog 15s, shell revival, plus root policy —
- * deviceidle whitelist, background appops allow, active standby bucket —
- * so am kill / vendor reclaim recovers in seconds.
+ * Tier 2 (Shizuku shell): watchdog tightens to 15s, the shell assists
+ * revival (am start-foreground-service bypasses background-start limits)
+ * and applies the full policy below — shell uid can set all of it.
+ * Tier 3 (root uid 0): same, plus the bridge holds a partial wake lock
+ * (tier 2 too) so doze cannot freeze the funnel child.
+ * Policy: deviceidle whitelist, background appops allow, active standby
+ * bucket — so am kill / vendor reclaim recovers in seconds.
  * Force-stop is user intent: nothing here bypasses it.
  */
 public class KeepAlive extends BroadcastReceiver {
@@ -35,20 +37,25 @@ public class KeepAlive extends BroadcastReceiver {
     }
 
     private static long intervalMs(Context ctx) {
-        switch (effectiveTier(ctx)) {
-            case 3: return 15_000L;
-            case 2: return 30_000L;
-            default: return 60_000L;
-        }
+        return effectiveTier(ctx) >= 2 ? 15_000L : 60_000L;
     }
+
+    /** Last tier-policy application (process-local; death resets it). */
+    private static volatile long lastPolicyApplyMs = 0L;
 
     @Override
     public void onReceive(Context context, Intent intent) {
         boolean wasRunning = BridgeState.get().serviceRunning;
-        Log.i(TAG, "watchdog tick tier=" + effectiveTier(context)
-                + " running=" + wasRunning);
+        int tier = effectiveTier(context);
+        Log.i(TAG, "watchdog tick tier=" + tier + " running=" + wasRunning);
         BridgeService.ensureStarted(context);
-        if (!wasRunning && effectiveTier(context) >= 2) shellRevive(context);
+        if (!wasRunning && tier >= 2) shellRevive(context);
+        // Vendor reclaim sometimes strips the whitelist/appops behind our
+        // back; re-assert the policy periodically (and on the first tick
+        // after a process revival, when the static timestamp reset).
+        if (tier >= 2 && SystemClock.elapsedRealtime() - lastPolicyApplyMs > 600_000L) {
+            applyTierPolicy(context);
+        }
         schedule(context);
     }
 
@@ -79,21 +86,20 @@ public class KeepAlive extends BroadcastReceiver {
         int tier = effectiveTier(app);
         Log.i(TAG, "keepalive policy tier=" + tier);
         if (tier < 2) return;
+        lastPolicyApplyMs = SystemClock.elapsedRealtime();
         new Thread(() -> {
             String pkg = app.getPackageName();
             try {
-                if (tier >= 3) {
-                    ShizukuShell.exec(app,
-                            "dumpsys deviceidle whitelist +" + pkg
-                                    + "; cmd appops set " + pkg + " RUN_IN_BACKGROUND allow"
-                                    + "; cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow"
-                                    + "; am set-standby-bucket " + pkg + " active",
-                            15_000, 4096);
-                } else {
-                    ShizukuShell.exec(app,
-                            "cmd appops set " + pkg + " RUN_IN_BACKGROUND allow",
-                            10_000, 4096);
-                }
+                // Shell uid (tier 2) can set every one of these; root
+                // (tier 3) is not required. The deviceidle whitelist is
+                // the load-bearing one: it exempts the app from doze
+                // freezing and from the allowWhileIdle alarm quota.
+                ShizukuShell.exec(app,
+                        "dumpsys deviceidle whitelist +" + pkg
+                                + "; cmd appops set " + pkg + " RUN_IN_BACKGROUND allow"
+                                + "; cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow"
+                                + "; am set-standby-bucket " + pkg + " active",
+                        15_000, 4096);
             } catch (Throwable t) {
                 Log.w(TAG, "keepalive policy failed: " + t.getClass().getSimpleName());
             }
@@ -107,10 +113,13 @@ public class KeepAlive extends BroadcastReceiver {
             Intent intent = new Intent(ctx, KeepAlive.class).setAction(ACTION_WATCHDOG);
             PendingIntent pi = PendingIntent.getBroadcast(ctx, 7, intent,
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            // Inexact: no exact-alarm permission, vendor friendly.
-            long interval = intervalMs(ctx);
-            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    SystemClock.elapsedRealtime() + interval, interval, pi);
+            // One-shot allowWhileIdle chain, re-armed on every tick:
+            // setInexactRepeating is batched and deferred for minutes by
+            // doze and ColorOS, which is exactly when revival matters.
+            // No exact-alarm permission needed; the tier 2/3 deviceidle
+            // whitelist lifts the while-idle quota.
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    SystemClock.elapsedRealtime() + intervalMs(ctx), pi);
         } catch (RuntimeException e) {
             Log.w(TAG, "watchdog schedule failed: " + e.getClass().getSimpleName());
         }

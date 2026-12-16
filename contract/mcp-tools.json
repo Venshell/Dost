@@ -651,6 +651,19 @@
           "type": "object"
         },
         "name": "dost_set_floating_icon"
+      },
+      {
+        "description": "Signal that you are done driving for now: turns the on-screen marquee (the '<agent> 正在操控' border) off immediately instead of waiting for its lease to expire. Call it whenever you know you will not call another tool next — task finished, waiting on the user, handing back. Idempotent, takes no screen lease, and does not stop the virtual display (vdisplay_stop does that). The next input tool lights the marquee again. Results carry _meta.active_signals.marquee_active so you can confirm it went off.",
+        "inputSchema": {
+          "properties": {
+            "reason": {
+              "description": "Optional short reason, recorded in the audit log (e.g. \"task done\").",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "name": "dost_release_control"
       }
     ]
   }

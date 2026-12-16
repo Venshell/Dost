@@ -130,6 +130,19 @@ final class FloatingUi {
         ui.post(this::refreshBall);
     }
 
+    /**
+     * Agent released control (dost_release_control): the ball's working
+     * state and the preview marquee key off lastAgentActionAtMs, so zero
+     * it instead of letting the 15s window run out.
+     */
+    void noteAgentReleased() {
+        lastAgentActionAtMs = 0L;
+        ui.post(() -> {
+            refreshBall();
+            for (PreviewWindow p : previews.values()) p.refreshChrome();
+        });
+    }
+
     /** Main-screen screenshots must not contain the ball or preview. */
     void suppressForScreenshot(boolean suppress) {
         suppressedForScreenshot = suppress;

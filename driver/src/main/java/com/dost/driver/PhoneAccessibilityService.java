@@ -321,6 +321,20 @@ public class PhoneAccessibilityService extends AccessibilityService {
     }
 
     /**
+     * dost_release_control: agent says it will not call tools next, so the
+     * marquee (main overlay + preview + ball working state) goes off now
+     * instead of waiting out its lease. Idempotent; the virtual display
+     * is untouched (vdisplay_stop owns that).
+     */
+    public static void releaseControlVisuals() {
+        PhoneAccessibilityService ax = instance;
+        if (ax == null) return;
+        ax.hideOverlay();
+        FloatingUi floating = ax.floatingUi;
+        if (floating != null) floating.noteAgentReleased();
+    }
+
+    /**
      * Glides the agent cursor to a point and waits for it to arrive, so the
      * input that follows lands as the pointer does. Adds at most
      * AgentOverlay.GLIDE_CAP_MS and nothing at all while the control indicator

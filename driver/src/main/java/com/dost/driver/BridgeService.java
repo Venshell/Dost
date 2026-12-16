@@ -32,6 +32,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONObject;
 
 public class BridgeService extends Service {
@@ -206,6 +207,7 @@ public class BridgeService extends Service {
         // notification-listener rebind, policy lease tick, live notification.
         // 5s so a dead ts child or dropped funnel is caught in seconds.
         monitorScheduler.scheduleWithFixedDelay(this::healthTick, 5, 5, TimeUnit.SECONDS);
+        syncWakeLock();
         KeepAlive.applyTierPolicy(this);
         startupSelfClean();
         refreshAlertNotification(this);
@@ -215,6 +217,61 @@ public class BridgeService extends Service {
     private volatile long lastFunnelRestartMs = 0L;
     private volatile int funnelRestartBackoffSec = 2;
     private volatile long lastStatusPostMs = 0L;
+    /**
+     * Partial wake lock, tier 2/3 only. A foreground service alone does not
+     * keep the CPU up: screen-off doze freezes this process and the
+     * tsfunnel child (same UID), DERP keepalives stop, the node drops
+     * offline at the Funnel edge and agents see 503 / TLS EOF until the
+     * user wakes the phone. Holding the lock is the tier 2/3 keep-alive
+     * the user opted into; tier 1 stays battery-friendly and best-effort.
+     */
+    private PowerManager.WakeLock bridgeWakeLock;
+    /** Consecutive control-API probes tsfunnel failed to answer. */
+    private volatile int probeFailStreak = 0;
+    private final AtomicBoolean probeInFlight = new AtomicBoolean();
+
+    /** Holds or drops the bridge wake lock to match the effective tier. */
+    private void syncWakeLock() {
+        boolean want = running && KeepAlive.effectiveTier(this) >= 2;
+        try {
+            if (want && (bridgeWakeLock == null || !bridgeWakeLock.isHeld())) {
+                if (bridgeWakeLock == null) {
+                    PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                    if (pm == null) return;
+                    bridgeWakeLock = pm.newWakeLock(
+                            PowerManager.PARTIAL_WAKE_LOCK, "Dost:Bridge");
+                    bridgeWakeLock.setReferenceCounted(false);
+                }
+                bridgeWakeLock.acquire();
+                Log.i(TAG, "bridge wake lock held (tier>=2 keep-alive)");
+            } else if (!want && bridgeWakeLock != null && bridgeWakeLock.isHeld()) {
+                bridgeWakeLock.release();
+                Log.i(TAG, "bridge wake lock released");
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "wake lock sync failed: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Active liveness probe: ask tsfunnel's control API and count misses.
+     * Process-alive plus the funnelReady flag both lie about a zombie
+     * child (DERP dead, listener gone, edge answering 503), so the health
+     * loop restarts on probe misses, not just on flags.
+     */
+    private void probeTs() {
+        if (!probeInFlight.compareAndSet(false, true)) return;
+        ControlClient.controlPool.execute(() -> {
+            try {
+                boolean answered = ControlClient.syncControl(getApplicationContext());
+                probeFailStreak = answered ? 0 : probeFailStreak + 1;
+            } catch (Throwable t) {
+                probeFailStreak++;
+            } finally {
+                probeInFlight.set(false);
+            }
+        });
+    }
 
     /** Plan §5.3/§5.4: detect, recover with backoff, audit via log. */
     private void healthTick() {
@@ -229,14 +286,17 @@ public class BridgeService extends Service {
             // rebind, instead of waiting for a settings toggle.
             AutoGrant.healAccessibilityBinding(this, false);
             PhoneAccessibilityService.ensureUi();
+            syncWakeLock();
+            probeTs();
             BridgeState st = BridgeState.get();
             long now = SystemClock.elapsedRealtime();
-            if (st.funnelReady && supervisor.isTsAlive()) {
+            boolean tsAlive = supervisor.isTsAlive();
+            if (st.funnelReady && tsAlive && probeFailStreak == 0) {
                 funnelDownSinceMs = 0L;
                 funnelRestartBackoffSec = 2;
             } else {
                 if (funnelDownSinceMs == 0L) funnelDownSinceMs = now;
-                boolean tsDead = !supervisor.isTsAlive();
+                long downForMs = now - funnelDownSinceMs;
                 // Never restart tsfunnel while it waits for the user to log
                 // in or for a certificate: each relaunch clears authUrl and
                 // rotates the login link, so the button dies and a login
@@ -245,16 +305,32 @@ public class BridgeService extends Service {
                 // that has never been ready gets a long grace period.
                 boolean awaitingLogin = !st.authUrl.isEmpty()
                         || "NeedsLogin".equals(st.tsBackendState);
+                boolean mayRestart = !awaitingLogin && !st.certProvisioning;
                 long staleAfterMs = st.mcpUrl.isEmpty() ? 180_000L : 20_000L;
-                boolean stale = !awaitingLogin && !st.certProvisioning
-                        && now - funnelDownSinceMs > staleAfterMs;
-                if ((tsDead || stale) && now - lastFunnelRestartMs
+                // Stale-ready alone is not proof of death: if the control
+                // API answers and the node reports online, the funnel
+                // listener may re-register itself, and killing tsfunnel
+                // only widens the outage (the restart itself is a TLS EOF
+                // window). Restart on evidence — dead process, probe
+                // misses, node offline — with a 90s cap either way.
+                boolean stale = mayRestart && downForMs > staleAfterMs
+                        && (probeFailStreak > 0 || !st.tsOnline || downForMs > 90_000L);
+                // 30s grace: a starting child has no control API yet and
+                // must not be killed for still booting.
+                boolean zombie = mayRestart && tsAlive && probeFailStreak >= 3
+                        && downForMs > 30_000L;
+                if ((!tsAlive || stale || zombie) && now - lastFunnelRestartMs
                         >= funnelRestartBackoffSec * 1000L) {
-                    Log.w(TAG, "health: funnel down (tsAlive=" + supervisor.isTsAlive()
-                            + " ready=" + st.funnelReady + "), restarting ts, backoff="
+                    Log.w(TAG, "health: funnel down (tsAlive=" + tsAlive
+                            + " ready=" + st.funnelReady
+                            + " online=" + st.tsOnline
+                            + " probeFails=" + probeFailStreak
+                            + " downFor=" + downForMs + "ms), restarting ts, backoff="
                             + funnelRestartBackoffSec + "s");
                     lastFunnelRestartMs = now;
                     funnelRestartBackoffSec = Math.min(30, funnelRestartBackoffSec * 2);
+                    probeFailStreak = 0;
+                    funnelDownSinceMs = now;
                     supervisor.restartTsProcess();
                 }
             }
@@ -628,6 +704,7 @@ public class BridgeService extends Service {
         // so user intent still wins).
         KeepAlive.scheduleSoon(this);
         running = false;
+        syncWakeLock();
         if (instance == this) instance = null;
         BridgeState.update(bs -> {
             bs.serviceRunning = false;

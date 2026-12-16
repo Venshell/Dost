@@ -8,7 +8,8 @@ const mcpInstructions = "Dost drives a real Android phone. " +
 	"A `node_id` is valid only for the latest tree; an old one fails with `stale_node` plus a fresh tree. " +
 	"Use `wait_for_node` instead of polling, and `mobile_swipe` with `until_text` to find off-screen items. " +
 	"`mobile_type` replaces the field text and reports `value_before`. " +
-	"`dost_reply_notification` answers without opening the app; an identical reply within 60s is refused unless `allow_duplicate`, and `operation_id` makes retries idempotent."
+	"`dost_reply_notification` answers without opening the app; an identical reply within 60s is refused unless `allow_duplicate`, and `operation_id` makes retries idempotent. " +
+	"When you stop driving, call `dost_release_control` so the marquee turns off at once."
 
 type toolSpec struct {
 	action   string
@@ -17,17 +18,17 @@ type toolSpec struct {
 }
 
 var toolActions = map[string]toolSpec{
-	"dost_get_device_state":             {"status", false, screenNone},
-	"mobile_snapshot":           {"get_tree", false, screenRead},
-	"mobile_screenshot":         {"screenshot", false, screenRead},
-	"wait_for_node":               {"wait", false, screenRead},
-	"mobile_list_apps":          {"list_apps", false, screenNone},
-	"dost_get_notifications":      {"get_notifications", false, screenNone},
-	"mobile_click":              {"click", true, screenControl},
-	"mobile_type":               {"type", true, screenControl},
-	"mobile_swipe":             {"scroll", true, screenControl},
-	"mobile_press_button":      {"global_action", true, screenControl},
-	"mobile_open_app":           {"open_app", true, screenControl},
+	"dost_get_device_state":   {"status", false, screenNone},
+	"mobile_snapshot":         {"get_tree", false, screenRead},
+	"mobile_screenshot":       {"screenshot", false, screenRead},
+	"wait_for_node":           {"wait", false, screenRead},
+	"mobile_list_apps":        {"list_apps", false, screenNone},
+	"dost_get_notifications":  {"get_notifications", false, screenNone},
+	"mobile_click":            {"click", true, screenControl},
+	"mobile_type":             {"type", true, screenControl},
+	"mobile_swipe":            {"scroll", true, screenControl},
+	"mobile_press_button":     {"global_action", true, screenControl},
+	"mobile_open_app":         {"open_app", true, screenControl},
 	"dost_open_url":           {"open_url", true, screenControl},
 	"dost_reply_notification": {"reply_notification", true, screenNone},
 	"dost_shell":              {"shell", true, screenControl},
@@ -36,18 +37,21 @@ var toolActions = map[string]toolSpec{
 	// Virtual-display tools drive a separate hidden display, so they take
 	// no main-screen lease and show no indicator; they are still mutating,
 	// which keeps them behind the phone:control scope.
-	"vdisplay_create":           {"virtual_start", true, screenNone},
-	"vdisplay_status":          {"virtual_status", true, screenNone},
-	"vdisplay_open_app":        {"virtual_open_app", true, screenNone},
-	"vdisplay_screenshot":      {"virtual_screenshot", true, screenNone},
-	"vdisplay_click":           {"virtual_click", true, screenNone},
-	"vdisplay_swipe":           {"virtual_swipe", true, screenNone},
-	"vdisplay_key":             {"virtual_key", true, screenNone},
-	"vdisplay_stop":            {"virtual_stop", true, screenNone},
-	"vdisplay_tree":            {"virtual_tree", true, screenNone},
-	"vdisplay_type":            {"virtual_type", true, screenNone},
-	"vdisplay_wait": {"virtual_wait_for_change", true, screenNone},
-	"dost_set_floating_icon":       {"set_floating_icon", true, screenNone},
+	"vdisplay_create":        {"virtual_start", true, screenNone},
+	"vdisplay_status":        {"virtual_status", true, screenNone},
+	"vdisplay_open_app":      {"virtual_open_app", true, screenNone},
+	"vdisplay_screenshot":    {"virtual_screenshot", true, screenNone},
+	"vdisplay_click":         {"virtual_click", true, screenNone},
+	"vdisplay_swipe":         {"virtual_swipe", true, screenNone},
+	"vdisplay_key":           {"virtual_key", true, screenNone},
+	"vdisplay_stop":          {"virtual_stop", true, screenNone},
+	"vdisplay_tree":          {"virtual_tree", true, screenNone},
+	"vdisplay_type":          {"virtual_type", true, screenNone},
+	"vdisplay_wait":          {"virtual_wait_for_change", true, screenNone},
+	"dost_set_floating_icon": {"set_floating_icon", true, screenNone},
+	// Signal-only: turns the marquee off now. screenNone so releasing
+	// never lights the indicator it exists to extinguish.
+	"dost_release_control": {"release_control", true, screenNone},
 }
 
 // readOnlyTools is the tool list for a token without the control scope.
@@ -336,6 +340,13 @@ var mcpTools = []map[string]any{
 		"inputSchema": schema([]string{"image_base64"}, map[string]any{
 			"image_base64": prop("string", "Base64-encoded image bytes (PNG/JPEG/WebP/GIF, max 2 MiB)."),
 			"state":        enumProp("Which ball state this art covers (default: default).", "default", "idle", "working", "waking", "making", "milestone"),
+		}),
+	},
+	{
+		"name":        "dost_release_control",
+		"description": "Signal that you are done driving for now: turns the on-screen marquee (the '<agent> 正在操控' border) off immediately instead of waiting for its lease to expire. Call it whenever you know you will not call another tool next — task finished, waiting on the user, handing back. Idempotent, takes no screen lease, and does not stop the virtual display (vdisplay_stop does that). The next input tool lights the marquee again. Results carry _meta.active_signals.marquee_active so you can confirm it went off.",
+		"inputSchema": schema(nil, map[string]any{
+			"reason": prop("string", "Optional short reason, recorded in the audit log (e.g. \"task done\")."),
 		}),
 	},
 }

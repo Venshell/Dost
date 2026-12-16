@@ -33,3 +33,4 @@ vdisplay_tree | virtual_tree | yes | none
 vdisplay_type | virtual_type | yes | none
 vdisplay_wait | virtual_wait_for_change | yes | none
 dost_set_floating_icon | set_floating_icon | yes | none
+dost_release_control | release_control | yes | none

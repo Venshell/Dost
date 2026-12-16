@@ -49,10 +49,18 @@ final class ControlClient {
         });
     }
 
-    /** Reads tsfunnel's state and makes its pause flag match the preference. */
-    static void syncControl(Context ctx) {
+    /**
+     * Reads tsfunnel's state and makes its pause flag match the preference.
+     *
+     * @return true when tsfunnel answered its control API (the health
+     *         loop's liveness probe: process-alive plus a ready flag can
+     *         both lie about a zombie child).
+     */
+    static boolean syncControl(Context ctx) {
+        boolean answered = false;
         try {
             JSONObject st = control("GET", "/control/status", null);
+            answered = true;
             boolean want = Prefs.isPaused(ctx);
             if (st.optBoolean("paused", false) != want) {
                 control("POST", "/control/pause", new JSONObject().put("paused", want));
@@ -133,6 +141,7 @@ final class ControlClient {
         }
         BridgeService.refreshPowerAndDataState(ctx);
         BridgeService.refreshAlertNotification(ctx);
+        return answered;
     }
 
     /**

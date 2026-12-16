@@ -73,6 +73,7 @@ final class GuardWiring {
         map("dost_ui_dump", "ui_dump");
         map("dost_input_text", "input_text");
         map("dost_set_floating_icon", "set_floating_icon");
+        map("dost_release_control", "release_control");
     }
     private static void map(String newName, String legacy) {
         NEW_TO_LEGACY.put(newName, legacy);
@@ -153,6 +154,12 @@ final class GuardWiring {
         args.put("_deadline_uptime_ms", deadline);
         ToolResult result = policy.execute(new ToolCall(
                 "rpc-" + SystemClock.uptimeMillis(), tool, args, null));
+        if ("dost_release_control".equals(tool) && result instanceof ToolResult.Ok) {
+            // Policy cleared its marquee lease; the visual marquee runs on
+            // its own timers (AgentOverlay lease, FloatingUi last-action),
+            // so clear those too — release means off now, not at timeout.
+            PhoneAccessibilityService.releaseControlVisuals();
+        }
         if (result instanceof ToolResult.Ok) {
             JSONObject out = mapToJson(((ToolResult.Ok) result).getPayload());
             try {
