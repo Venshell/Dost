@@ -262,17 +262,25 @@ class PolicyEngine(
             val sec = (call.args["timeout_sec"] as? Number)?.toLong() ?: ASK_MIN_SEC
             sec.coerceIn(ASK_MIN_SEC, ASK_MAX_SEC) * 1000
         } else null
+        val shellCommand = if (call.tool == "dost_shell")
+            call.args["command"]?.toString() else null
         val req = ApprovalRequest(
             id = call.id, tool = call.tool,
             title = call.args["title"]?.toString() ?: call.tool,
             detail = call.args["detail"]?.toString() ?: call.args["question"]?.toString()
-                ?: call.args.entries.joinToString("\n") { "${it.key}: ${it.value}" }.take(600),
+                ?: shellCommand?.take(600)
+                ?: call.args.filterKeys { !it.startsWith("_") }.entries
+                    .joinToString("\n") { "${it.key}: ${it.value}" }.take(600),
             consequence = call.args["consequence"]?.toString()
                 ?: if (sensitive) "Sensitive action; approve only if this is what you asked for."
                    else "Approve to let the agent continue.",
             sourceLabel = call.args["source_label"]?.toString()
                 ?: if (call.args.containsKey("display_id")) "Virtual display" else "Main display",
             goal = call.goal, targetPackage = target, risk = spec.risk,
+            // Agent-stated final purpose wins; presenter derives a
+            // plain-language one from the command when absent.
+            purpose = call.args["purpose"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.take(200),
+            command = shellCommand?.take(600),
         )
         val pending = Pending(call, req, sensitive, now, askTimeoutMs)
         lock.withLock {
@@ -394,7 +402,8 @@ class PolicyEngine(
      * AUTONOMOUS auto-approves. Returns null when approved.
      */
     fun requestApproval(title: String, detail: String, consequence: String, sourceLabel: String,
-                        risk: RiskLevel): ToolResult? {
+                        risk: RiskLevel, purpose: String? = null,
+                        command: String? = null): ToolResult? {
         if (state == GuardState.ESTOP_LOCKED)
             return err(DostError.ESTOP_LOCKED, "Emergency stop locked.")
         if (current == ApprovalPolicy.AUTONOMOUS) return null
@@ -407,7 +416,8 @@ class PolicyEngine(
         val pres = presenter ?: return err(DostError.GUARD_UNAVAILABLE,
             "Approval required but no approval UI is available; nothing ran.")
         val pending = Pending(call, ApprovalRequest(call.id, call.tool, title, detail, consequence,
-            sourceLabel, risk = risk), sensitive = risk == RiskLevel.SENSITIVE,
+            sourceLabel, risk = risk, purpose = purpose, command = command),
+            sensitive = risk == RiskLevel.SENSITIVE,
             enqueuedAt = clock.nowMs(), askTimeoutMs = null)
         lock.withLock {
             if (queue.size >= MAX_QUEUE)

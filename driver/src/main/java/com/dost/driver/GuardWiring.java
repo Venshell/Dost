@@ -191,6 +191,13 @@ final class GuardWiring {
                     request.getSourceLabel(),
                     request.getRisk() == RiskLevel.SENSITIVE
                             ? ApprovalGate.Risk.HIGH : ApprovalGate.Risk.LOW);
+            req.command = request.getCommand();
+            // Agent-stated purpose wins; otherwise derive a plain-language
+            // one from the command so the card never headlines raw shell.
+            req.purpose = request.getPurpose() != null && !request.getPurpose().isEmpty()
+                    ? request.getPurpose()
+                    : request.getCommand() != null
+                            ? ShellPurpose.describe(ctx, request.getCommand()) : null;
             req.onTouch = () -> onTouched.invoke();
             synchronized (live) { live.put(request.getId(), req); }
             try {
@@ -240,6 +247,8 @@ final class GuardWiring {
                                 + "(通用 shell) before running shell commands.");
             }
             Map<String, Object> args = new LinkedHashMap<>(call.getArgs());
+            // Purpose is card copy for the user, not a shell parameter.
+            args.remove("purpose");
             String callerName = String.valueOf(args.remove("_caller_name"));
             Object lease = args.remove("_lease_ttl_ms");
             Object deadline = args.remove("_deadline_uptime_ms");

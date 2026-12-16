@@ -18,6 +18,10 @@ data class ApprovalRequest(
     val goal: String? = null,
     val targetPackage: String? = null,
     val risk: RiskLevel = RiskLevel.SENSITIVE,
+    /** Plain-language final purpose (shell cards); null = presenter derives one. */
+    val purpose: String? = null,
+    /** Raw shell statement for shell cards; shown only at detailed level. */
+    val command: String? = null,
     val queuePosition: Int = 1,
     val queueTotal: Int = 1,
     val deadlineMs: Long = 0,

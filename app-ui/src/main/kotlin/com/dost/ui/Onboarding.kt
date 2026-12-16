@@ -578,6 +578,17 @@ private fun ApprovalStep(state: DostUiState, callbacks: DostCallbacks, onNext: (
             "无论哪一档：禁止操作 Dost 自身、禁止读取密钥、" +
                 "摄像头与麦克风指示常显、急停永远生效。",
         )
+        // Shell approval cards always headline the plain-language final
+        // purpose; this picks whether the raw command statement shows too.
+        Text("命令授权卡显示多详细", style = MaterialTheme.typography.titleMedium)
+        SelectCard(
+            "简单", selected = state.approvalDetailLevel == "simple",
+            onClick = { callbacks.onApprovalDetailLevelChange("simple") },
+        ) { BodyText("只有目的，如「卸载某个应用」") }
+        SelectCard(
+            "详细", selected = state.approvalDetailLevel == "detailed",
+            onClick = { callbacks.onApprovalDetailLevelChange("detailed") },
+        ) { BodyText("目的 + 命令语句原文") }
     }
     if (confirmFull) {
         AlertDialog(

@@ -322,4 +322,29 @@ class PolicyEngineTest {
         assertTrue(e.execute(ToolCall("2", "mobile_click")) is ToolResult.Ok)
         assertTrue(events.any { it.first == "execute" && it.second["tier"] == "ACCESSIBILITY" })
     }
+
+    // 16 shell card carries agent purpose + raw statement; detail is the
+    // statement alone, never an args dump with internal keys
+    @Test fun shellApprovalPurposeAndCommand() {
+        val (e, _, pres) = engine(policy = ApprovalPolicy.STRICT).first
+        val (t, box) = async { e.execute(ToolCall("1", "dost_shell",
+            mapOf("command" to "pm uninstall com.example.app",
+                  "purpose" to "卸载某个应用", "_caller_name" to "agent"))) }
+        val req = pres.presented.peek()
+        assertEquals("卸载某个应用", req.purpose)
+        assertEquals("pm uninstall com.example.app", req.command)
+        assertEquals("pm uninstall com.example.app", req.detail)
+        pres.decide(true); t.join(2000)
+        assertTrue(box[0] is ToolResult.Ok)
+    }
+    @Test fun shellApprovalPurposeAbsentDerivesDownstream() {
+        val (e, _, pres) = engine(policy = ApprovalPolicy.STRICT).first
+        val (t, box) = async { e.execute(ToolCall("1", "dost_shell",
+            mapOf("command" to "logcat -d"))) }
+        val req = pres.presented.peek()
+        assertNull(req.purpose)
+        assertEquals("logcat -d", req.command)
+        pres.decide(false); t.join(2000)
+        assertEquals(DostError.USER_ABORTED, errCode(box[0]))
+    }
 }

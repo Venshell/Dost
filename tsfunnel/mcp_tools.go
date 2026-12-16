@@ -221,9 +221,10 @@ var mcpTools = []map[string]any{
 
 	{
 		"name":        "dost_shell",
-		"description": "Run a shell command on the phone through the optional Shizuku backend (shell uid, no root). Only works when the user enabled Shizuku in Dost Settings and granted permission; otherwise not_sent with shizuku_disabled / shizuku_unavailable / shizuku_permission_denied. Returns exit_code, stdout, stderr (each capped, truncated:true when cut) and timed_out. Pause and Sensitive App Guard still apply. Prefer the dedicated tools when they can do the job; this is for what they cannot reach.",
+		"description": "Run a shell command on the phone through the optional Shizuku backend (shell uid, no root). Only works when the user enabled Shizuku in Dost Settings and granted permission; otherwise not_sent with shizuku_disabled / shizuku_unavailable / shizuku_permission_denied. Returns exit_code, stdout, stderr (each capped, truncated:true when cut) and timed_out. Pause and Sensitive App Guard still apply. Prefer the dedicated tools when they can do the job; this is for what they cannot reach. Always pass purpose: the plain-language final goal, shown as the approval-card headline so the user can judge without reading shell.",
 		"inputSchema": schema([]string{"command"}, map[string]any{
 			"command":    prop("string", "Shell command, run with sh -c."),
+			"purpose":    prop("string", "Final purpose in plain language, in the user's language, e.g. \"卸载某个应用\". Shown on the approval card; the raw statement may be hidden at the user's simple detail level."),
 			"timeout_ms": prop("integer", "Default 30000, max 120000."),
 		}),
 	},

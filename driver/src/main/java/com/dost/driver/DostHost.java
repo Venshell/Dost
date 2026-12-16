@@ -34,6 +34,8 @@ public final class DostHost {
         public int tier;
         /** Approval mode: "ask" | "delegate" | "full" (see Prefs.APPROVAL_*). */
         public String approvalMode;
+        /** Shell approval-card detail: "simple" (purpose only) | "detailed" (purpose + statement). */
+        public String approvalDetailLevel;
         public boolean paused;
         /** Floating ball master switch; off hides the ball entirely. */
         public boolean ballEnabled;
@@ -110,6 +112,7 @@ public final class DostHost {
         Snapshot s = new Snapshot();
         s.tier = Prefs.permissionTier(app);
         s.approvalMode = Prefs.approvalMode(app);
+        s.approvalDetailLevel = Prefs.approvalDetailLevel(app);
         s.paused = Prefs.isPaused(app);
         s.ballEnabled = Prefs.ballEnabled(app);
         s.ballAlways = Prefs.ballAlwaysShow(app);
@@ -201,6 +204,11 @@ public final class DostHost {
     /** "ask" | "delegate" | "full"; unknown values read back as "ask". */
     public static void setApprovalMode(Context ctx, String mode) {
         Prefs.setApprovalMode(ctx.getApplicationContext(), mode);
+    }
+
+    /** "simple" | "detailed" shell approval-card detail level. */
+    public static void setApprovalDetailLevel(Context ctx, String level) {
+        Prefs.setApprovalDetailLevel(ctx.getApplicationContext(), level);
     }
 
     /**

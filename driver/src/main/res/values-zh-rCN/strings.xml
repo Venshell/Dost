@@ -351,4 +351,29 @@
     <string name="ball_shape_squircle">圆角方</string>
     <string name="ball_shape_blob">团子</string>
     <string name="ball_color_label">内置小球颜色</string>
+    <!-- Shell approval-card plain-language purposes (m3.19) -->
+    <string name="shell_purpose_install">安装一个应用</string>
+    <string name="shell_purpose_uninstall">卸载 %1$s</string>
+    <string name="shell_purpose_delete">删除 %1$s</string>
+    <string name="shell_purpose_reboot">重启手机</string>
+    <string name="shell_purpose_settings_write">修改系统设置</string>
+    <string name="shell_purpose_settings_read">查看系统设置</string>
+    <string name="shell_purpose_logcat">查看系统日志排查问题</string>
+    <string name="shell_purpose_dumpsys">查看系统服务状态</string>
+    <string name="shell_purpose_list_apps">查看已安装的应用</string>
+    <string name="shell_purpose_open_app">打开一个应用</string>
+    <string name="shell_purpose_stop_app">停止 %1$s</string>
+    <string name="shell_purpose_input">模拟触摸或按键输入</string>
+    <string name="shell_purpose_screenshot">截取屏幕画面</string>
+    <string name="shell_purpose_read_file">查看文件内容</string>
+    <string name="shell_purpose_list_files">查看文件列表</string>
+    <string name="shell_purpose_copy_move">复制或移动文件</string>
+    <string name="shell_purpose_create_file">创建文件或文件夹</string>
+    <string name="shell_purpose_permissions">修改文件权限</string>
+    <string name="shell_purpose_network">开关网络（Wi-Fi / 移动数据）</string>
+    <string name="shell_purpose_prop_write">修改系统属性</string>
+    <string name="shell_purpose_prop_read">查看系统属性</string>
+    <string name="shell_purpose_device_info">查看设备基本信息</string>
+    <string name="shell_purpose_grant">给应用授予权限</string>
+    <string name="shell_purpose_generic">执行一条系统命令</string>
 </resources>

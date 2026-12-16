@@ -93,6 +93,15 @@ fun DostFace(modifier: Modifier = Modifier, size: Dp = 96.dp, paused: Boolean = 
     }
 }
 
+/**
+ * One button size for the whole app (m3.19): every primary, outlined and
+ * text button is 52dp tall with the same pill shape, so 主界面 actions
+ * （停止/暂停/去配对/调整/复制提示词） line up instead of each screen
+ * picking its own height.
+ */
+val DostButtonHeight = 52.dp
+val DostButtonShape = RoundedCornerShape(percent = 50)
+
 /** The single filled primary action of a screen. Touch target >= 48dp. */
 @Composable
 fun PrimaryButton(
@@ -104,8 +113,8 @@ fun PrimaryButton(
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.fillMaxWidth().heightIn(min = 52.dp),
-        shape = RoundedCornerShape(percent = 50),
+        modifier = modifier.fillMaxWidth().heightIn(min = DostButtonHeight),
+        shape = DostButtonShape,
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge)
     }
@@ -113,7 +122,7 @@ fun PrimaryButton(
 
 @Composable
 fun SecondaryTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp)) {
+    TextButton(onClick = onClick, modifier = modifier.heightIn(min = DostButtonHeight)) {
         Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }
@@ -382,8 +391,8 @@ fun CopyConnectionPromptButton(state: DostUiState, modifier: Modifier = Modifier
             copied = true
         },
         enabled = pairingLink(state).isNotBlank(),
-        modifier = modifier.heightIn(min = 48.dp),
-        shape = RoundedCornerShape(percent = 50),
+        modifier = modifier.fillMaxWidth().heightIn(min = DostButtonHeight),
+        shape = DostButtonShape,
     ) {
         Text(if (copied) "已复制" else "复制连接提示词")
     }

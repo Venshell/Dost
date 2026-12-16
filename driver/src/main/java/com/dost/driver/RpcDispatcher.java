@@ -481,7 +481,7 @@ final class RpcDispatcher {
                 long timeout = Math.max(1000, Math.min(120000, p.optLong("timeout_ms", 30000)));
                 String command = p.optString("command", "");
                 refuseOwnDataAccess(command);
-                gateShellCommand(command);
+                gateShellCommand(command, p.optString("purpose", ""));
                 return ShizukuShell.resultJson(ShizukuShell.exec(
                         ctx, command, timeout, ShizukuShell.MAX_OUTPUT_CHARS));
             }
@@ -597,19 +597,24 @@ final class RpcDispatcher {
         }
     }
 
-    private void gateShellCommand(String command) throws Exception {
+    private void gateShellCommand(String command, String agentPurpose) throws Exception {
         String c = command == null ? "" : command;
         boolean gated = c.matches("(?s).*\\b(pm\\s+install|cmd\\s+package\\s+install)\\b.*")
                 || c.matches("(?s).*\\brm\\s+-[a-zA-Z]*r.*")
                 || c.matches("(?s).*\\b(reboot|svc\\s+power)\\b.*")
                 || c.matches("(?s).*\\bsettings\\s+(put|delete)\\b.*");
         if (!gated) return;
-        ApprovalGate.get().requireApproval(ctx, new ApprovalGate.Request(
+        ApprovalGate.Request req = new ApprovalGate.Request(
                 ctx.getString(R.string.approval_shell_title),
                 c.length() > 400 ? c.substring(0, 400) + "…" : c,
                 ctx.getString(R.string.approval_shell_consequence),
                 ctx.getString(R.string.approval_source_main),
-                ApprovalGate.Risk.HIGH));
+                ApprovalGate.Risk.HIGH);
+        req.command = req.detail;
+        req.purpose = agentPurpose != null && !agentPurpose.trim().isEmpty()
+                ? agentPurpose.trim()
+                : ShellPurpose.describe(ctx, c);
+        ApprovalGate.get().requireApproval(ctx, req);
     }
 
     /**

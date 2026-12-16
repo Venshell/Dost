@@ -114,16 +114,16 @@ fun ApprovalCard(
             OutlinedButton(
                 onClick = onReject,
                 enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                shape = RoundedCornerShape(percent = 50),
+                modifier = Modifier.weight(1f).heightIn(min = DostButtonHeight),
+                shape = DostButtonShape,
             ) {
                 Text("拒绝", style = MaterialTheme.typography.labelLarge)
             }
             Button(
                 onClick = onAllow,
                 enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                shape = RoundedCornerShape(percent = 50),
+                modifier = Modifier.weight(1f).heightIn(min = DostButtonHeight),
+                shape = DostButtonShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = DostBrand.Approval,
                     contentColor = Color.White,

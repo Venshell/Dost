@@ -55,6 +55,10 @@ final class ApprovalGate {
         final String consequence;
         final String sourceLabel;
         final Risk risk;
+        /** Plain-language final purpose headline (shell cards); null = use title. */
+        volatile String purpose;
+        /** Raw shell statement; card hides it at the simple detail level. */
+        volatile String command;
         volatile Runnable dismissUi;
         /** Set by the UI on first touch: user is considering, stop the clock. */
         volatile boolean touched;
@@ -123,7 +127,8 @@ final class ApprovalGate {
         com.dost.contract.ToolResult result = wiring.policy.requestApproval(
                 req.title, req.detail, req.consequence, req.sourceLabel,
                 req.risk == Risk.HIGH ? com.dost.contract.RiskLevel.SENSITIVE
-                        : com.dost.contract.RiskLevel.WRITE);
+                        : com.dost.contract.RiskLevel.WRITE,
+                req.purpose, req.command);
         if (result instanceof com.dost.contract.ToolResult.Err) {
             com.dost.contract.ToolResult.Err err = (com.dost.contract.ToolResult.Err) result;
             String code = err.getError().getCode();

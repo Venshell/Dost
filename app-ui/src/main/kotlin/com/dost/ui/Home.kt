@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,6 +34,12 @@ import androidx.compose.ui.unit.dp
 
 private enum class HeroState { NOT_CONNECTED, IDLE, CONNECTED, RUNNING, PAUSED }
 
+/**
+ * Overview in the LSPosed shape (m3.19): one big status card, one info
+ * list card, bottom navigation (in DostApp). No teaching copy here —
+ * onboarding owns that; this screen only shows state and actions.
+ * Every button is DostButtonHeight/DostButtonShape.
+ */
 @Composable
 fun HomeScreen(
     state: DostUiState,
@@ -65,26 +72,20 @@ fun HomeScreen(
             Text("Dost", style = MaterialTheme.typography.titleLarge)
         }
 
-        HeroCard(state, callbacks, hero)
-        ConnectionCard(state, onOpenSettings)
-        BadgeRow(state, onOpenSettings)
-        VirtualScreenCard(state)
-        StatusRows(state, callbacks)
-
-        SectionTitle("快捷入口")
-        PreferenceGroup {
-            PreferenceRow("设置", showChevron = true, onClick = onOpenSettings)
-            PreferenceDivider()
-            PreferenceRow("敏感 App 名单", showChevron = true, onClick = onOpenSensitive)
-            PreferenceDivider()
-            PreferenceRow("活动日志", showChevron = true, onClick = onOpenActivityLog)
-        }
+        StatusCard(state, callbacks, hero, onOpenSettings)
+        InfoCard(state, callbacks, onOpenSettings, onOpenSensitive)
         Spacer(Modifier.height(16.dp))
     }
 }
 
+/** Big status card: state first, key facts, actions at the bottom. */
 @Composable
-private fun HeroCard(state: DostUiState, callbacks: DostCallbacks, hero: HeroState) {
+private fun StatusCard(
+    state: DostUiState,
+    callbacks: DostCallbacks,
+    hero: HeroState,
+    onOpenSettings: () -> Unit,
+) {
     val container by animateColorAsState(
         targetValue = when (hero) {
             HeroState.RUNNING -> MaterialTheme.colorScheme.primaryContainer
@@ -96,13 +97,17 @@ private fun HeroCard(state: DostUiState, callbacks: DostCallbacks, hero: HeroSta
         animationSpec = tween(300),
         label = "hero-color",
     )
-    val (title, body) = when (hero) {
-        HeroState.NOT_CONNECTED -> "尚未连接" to ""
-        HeroState.IDLE -> "等待 agent 连接" to ""
-        HeroState.CONNECTED -> "agent 已连接" to
-            state.clientNames.ifBlank { state.lastAgentName }
-        HeroState.RUNNING -> "agent 正在虚拟屏上操作" to "双击悬浮球看预览 · 三击停止"
-        HeroState.PAUSED -> "已暂停" to ""
+    val title = when (hero) {
+        HeroState.NOT_CONNECTED -> "尚未连接"
+        HeroState.IDLE -> "等待 agent 连接"
+        HeroState.CONNECTED -> "agent 已连接"
+        HeroState.RUNNING -> "agent 正在虚拟屏上操作"
+        HeroState.PAUSED -> "已暂停"
+    }
+    val body = if (hero == HeroState.CONNECTED) {
+        state.clientNames.ifBlank { state.lastAgentName }
+    } else {
+        ""
     }
     Column(
         Modifier
@@ -122,27 +127,58 @@ private fun HeroCard(state: DostUiState, callbacks: DostCallbacks, hero: HeroSta
                 },
             )
             Spacer(Modifier.width(10.dp))
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(title, style = MaterialTheme.typography.headlineSmall)
         }
         if (body.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
-            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        InfoLine("版本", state.versionName.ifBlank { "—" })
+        InfoLine("权限级别", tierName(state.tier))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "授权档位",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                approvalName(state.approvalMode),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (state.approvalMode == "full") DostBrand.Danger
+                else MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.width(12.dp))
+            OutlinedButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.heightIn(min = DostButtonHeight),
+                shape = DostButtonShape,
+            ) { Text("调整") }
         }
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(
+            // Stop is a calm dark-red tonal fill (warn palette), not bright
+            // red outline on dark — same height/shape as Pause beside it.
+            Button(
                 onClick = callbacks.onEmergencyStop,
-                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                shape = RoundedCornerShape(percent = 50),
-                border = androidx.compose.foundation.BorderStroke(1.5.dp, DostBrand.Danger),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = DostBrand.Danger),
+                modifier = Modifier.weight(1f).heightIn(min = DostButtonHeight),
+                shape = DostButtonShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = warnContainerColor(),
+                    contentColor = onWarnContainerColor(),
+                ),
             ) {
-                Text("紧急停止", fontWeight = FontWeight.SemiBold)
+                Text("停止", fontWeight = FontWeight.SemiBold)
             }
             OutlinedButton(
                 onClick = { callbacks.onPausedChange(!state.paused) },
-                modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-                shape = RoundedCornerShape(percent = 50),
+                modifier = Modifier.weight(1f).heightIn(min = DostButtonHeight),
+                shape = DostButtonShape,
             ) {
                 Text(if (state.paused) "恢复运行" else "暂停")
             }
@@ -151,156 +187,102 @@ private fun HeroCard(state: DostUiState, callbacks: DostCallbacks, hero: HeroSta
 }
 
 @Composable
-private fun ConnectionCard(state: DostUiState, onOpenSettings: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(20.dp),
+private fun InfoLine(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("连接", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(12.dp))
-        if (state.mcpUrl.isBlank() && state.hostname.isBlank() && state.pairingCode.isBlank()) {
-            BodyText("尚未配对")
-            Spacer(Modifier.height(16.dp))
-            PrimaryButton("去配对", onOpenSettings)
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("配对码", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        groupedPairingCode(state.pairingCode),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                OutlinedButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(percent = 50),
-                ) { Text("去配对") }
-            }
-            // Actual live host (dost-N.<tailnet>.ts.net), not the
-            // configured node name.
-            val host = state.mcpUrl
-                .substringAfter("://", "")
-                .substringBefore("/")
-                .ifBlank { state.hostname }
-            if (host.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    host,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (state.clientCount > 0 && state.clientNames.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "已连接：${state.clientNames}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            CopyConnectionPromptButton(state)
-        }
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
+/** Info list card: connection, virtual screen, service states, entries. */
 @Composable
-private fun BadgeRow(state: DostUiState, onOpenSettings: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(percent = 50))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-        ) {
-            // Whole badge row leads to settings; keep touch target honest via button below.
-            Badge(
-                tierName(state.tier),
-                MaterialTheme.colorScheme.surfaceContainerHigh,
-                MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        if (state.approvalMode == "full") {
-            Badge("全自动 Autonomous", DostBrand.Danger, MaterialTheme.colorScheme.onError)
-        } else {
-            Badge(
-                approvalName(state.approvalMode),
-                MaterialTheme.colorScheme.surfaceContainerHigh,
-                MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        OutlinedButton(
-            onClick = onOpenSettings,
-            modifier = Modifier.heightIn(min = 48.dp),
-            shape = RoundedCornerShape(percent = 50),
-        ) { Text("调整") }
-    }
-}
-
-@Composable
-private fun VirtualScreenCard(state: DostUiState) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(20.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("agent 的屏幕", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (state.virtualRunning) {
-                Badge("运行中", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatusRows(state: DostUiState, callbacks: DostCallbacks) {
+private fun InfoCard(
+    state: DostUiState,
+    callbacks: DostCallbacks,
+    onOpenSettings: () -> Unit,
+    onOpenSensitive: () -> Unit,
+) {
     PreferenceGroup {
-        // Notification listener three states; authorized-but-disconnected is
-        // a dark-red warning, never healthy green.
-        when (state.notificationState) {
-            2 -> PreferenceRow(
-                title = "通知监听",
-                summary = "已授权并已连接",
-            )
-            1 -> Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(warnContainerColor())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-            ) {
+        // Connection
+        if (state.mcpUrl.isBlank() && state.hostname.isBlank() && state.pairingCode.isBlank()) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                Text("连接", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                BodyText("尚未配对")
+                Spacer(Modifier.height(12.dp))
+                PrimaryButton("去配对", onOpenSettings)
+            }
+        } else {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusDot(warnColor())
-                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "配对码",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            groupedPairingCode(state.pairingCode),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.heightIn(min = DostButtonHeight),
+                        shape = DostButtonShape,
+                    ) { Text("去配对") }
+                }
+                // Actual live host (dost-N.<tailnet>.ts.net), not the
+                // configured node name.
+                val host = state.mcpUrl
+                    .substringAfter("://", "")
+                    .substringBefore("/")
+                    .ifBlank { state.hostname }
+                if (host.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        "通知监听已授权，但未连接",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = onWarnContainerColor(),
+                        host,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "关闭再重新开启通知访问可恢复",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = onWarnContainerColor(),
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = callbacks.onOpenNotificationSettings,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(percent = 50),
-                ) { Text("去系统设置修复") }
+                if (state.clientCount > 0 && state.clientNames.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "已连接：${state.clientNames}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                CopyConnectionPromptButton(state)
             }
+        }
+        PreferenceDivider()
+        PreferenceRow(
+            title = "agent 的屏幕",
+            summary = if (state.virtualRunning) "运行中" else "未运行",
+        )
+        PreferenceDivider()
+        // Notification listener three states; authorized-but-disconnected
+        // is a dark-red warning, never healthy green.
+        when (state.notificationState) {
+            2 -> PreferenceRow(title = "通知监听", summary = "已授权并已连接")
+            1 -> WarnRow(
+                title = "通知监听已授权，但未连接",
+                onFix = callbacks.onOpenNotificationSettings,
+            )
             else -> PreferenceRow(
                 title = "通知监听",
                 summary = "未授权",
@@ -315,34 +297,10 @@ private fun StatusRows(state: DostUiState, callbacks: DostCallbacks) {
             // Granted but unbound (overlay install): ball/presenter are
             // down and writes fail closed. Tier 2/3 self-heals; the
             // settings toggle is the manual path.
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(warnContainerColor())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusDot(warnColor())
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "无障碍已授权，但未连接",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = onWarnContainerColor(),
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "正在自动恢复；关闭再重新开启无障碍也可恢复",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = onWarnContainerColor(),
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = callbacks.onOpenAccessibilitySettings,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(percent = 50),
-                ) { Text("去系统设置修复") }
-            }
+            WarnRow(
+                title = "无障碍已授权，但未连接",
+                onFix = callbacks.onOpenAccessibilitySettings,
+            )
         } else {
             PreferenceRow(
                 title = "无障碍服务",
@@ -360,6 +318,35 @@ private fun StatusRows(state: DostUiState, callbacks: DostCallbacks) {
                 onClick = if (state.shizukuEnabled) null else callbacks.onOpenShizuku,
             )
         }
+        PreferenceDivider()
+        PreferenceRow("敏感 App 名单", showChevron = true, onClick = onOpenSensitive)
+    }
+}
+
+/** Authorized-but-unbound warning row with its repair action. */
+@Composable
+private fun WarnRow(title: String, onFix: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(warnContainerColor())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusDot(warnColor())
+            Spacer(Modifier.width(10.dp))
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = onWarnContainerColor(),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(
+            onClick = onFix,
+            modifier = Modifier.fillMaxWidth().heightIn(min = DostButtonHeight),
+            shape = DostButtonShape,
+        ) { Text("去系统设置修复") }
     }
 }
 

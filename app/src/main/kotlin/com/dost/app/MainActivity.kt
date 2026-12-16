@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
         uiState = DostUiState(
             tier = snap.tier,
             approvalMode = snap.approvalMode ?: "delegate",
+            approvalDetailLevel = snap.approvalDetailLevel ?: "detailed",
             paused = snap.paused,
             ballEnabled = snap.ballEnabled,
             ballAlways = snap.ballAlways,
@@ -141,6 +142,7 @@ class MainActivity : ComponentActivity() {
     private val callbacks = DostCallbacks(
         onTierChange = { DostHost.setTier(this, it); refresh() },
         onApprovalModeChange = { DostHost.setApprovalMode(this, it); refresh() },
+        onApprovalDetailLevelChange = { DostHost.setApprovalDetailLevel(this, it); refresh() },
         onPausedChange = { DostHost.setPaused(this, it); refresh() },
         onBallEnabledChange = { DostHost.setBallEnabled(this, it); refresh() },
         onBallAlwaysChange = { DostHost.setBallAlways(this, it); refresh() },

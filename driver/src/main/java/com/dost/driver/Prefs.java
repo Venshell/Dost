@@ -45,6 +45,16 @@ final class Prefs {
     public static final String APPROVAL_ASK = "ask";
     public static final String APPROVAL_DELEGATE = "delegate";
     public static final String APPROVAL_FULL = "full";
+    /**
+     * Approval-card detail level for shell cards: {@link #APPROVAL_DETAIL_SIMPLE}
+     * shows only the plain-language purpose, {@link #APPROVAL_DETAIL_DETAILED}
+     * also shows the raw command statement. Chosen in onboarding, changeable
+     * in Settings. Unset reads detailed so existing installs keep seeing the
+     * statement until the user picks simple.
+     */
+    public static final String KEY_APPROVAL_DETAIL = "approval_detail_level";
+    public static final String APPROVAL_DETAIL_SIMPLE = "simple";
+    public static final String APPROVAL_DETAIL_DETAILED = "detailed";
     /** Floating ball: diameter in dp, opacity 30..100, always-show vs active-only. */
     public static final String KEY_BALL_SIZE_DP = "ball_size_dp";
     public static final String KEY_BALL_ALPHA = "ball_alpha";
@@ -355,6 +365,21 @@ final class Prefs {
     public static void setBallEnabled(Context ctx, boolean enabled) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_BALL_ENABLED, enabled).apply();
+    }
+
+    /** "simple" | "detailed"; anything unknown reads detailed. */
+    public static String approvalDetailLevel(Context ctx) {
+        String v = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_APPROVAL_DETAIL, APPROVAL_DETAIL_DETAILED);
+        return APPROVAL_DETAIL_SIMPLE.equals(v) ? APPROVAL_DETAIL_SIMPLE : APPROVAL_DETAIL_DETAILED;
+    }
+
+    public static void setApprovalDetailLevel(Context ctx, String level) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_APPROVAL_DETAIL,
+                        APPROVAL_DETAIL_SIMPLE.equals(level)
+                                ? APPROVAL_DETAIL_SIMPLE : APPROVAL_DETAIL_DETAILED)
+                .apply();
     }
 
     public static boolean ballGazeEnabled(Context ctx) {

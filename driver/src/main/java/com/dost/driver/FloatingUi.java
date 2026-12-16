@@ -1707,7 +1707,10 @@ final class FloatingUi {
             card.addView(countdownBar, barLp);
 
             TextView title = new TextView(service);
-            title.setText(req.title);
+            // Shell cards headline the plain-language final purpose, not
+            // the tool name or raw statement (m3.19).
+            title.setText(req.purpose != null && !req.purpose.isEmpty()
+                    ? req.purpose : req.title);
             title.setTextColor(0xFFF1F3F5);
             title.setTextSize(17);
             title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
@@ -1719,12 +1722,22 @@ final class FloatingUi {
             meta.setTextSize(12);
             card.addView(meta);
 
-            TextView body = new TextView(service);
-            body.setText(req.detail);
-            body.setTextColor(0xFFF1F3F5);
-            body.setTextSize(14);
-            body.setPadding(0, dp(10), 0, 0);
-            card.addView(body);
+            // Detail level (onboarding/Settings): simple shows only the
+            // purpose on shell cards; detailed adds the raw statement.
+            boolean hideStatement = req.command != null
+                    && Prefs.APPROVAL_DETAIL_SIMPLE.equals(Prefs.approvalDetailLevel(service));
+            if (!hideStatement) {
+                TextView body = new TextView(service);
+                body.setText(req.detail);
+                body.setTextColor(0xFFF1F3F5);
+                body.setTextSize(14);
+                if (req.command != null) {
+                    body.setTypeface(android.graphics.Typeface.MONOSPACE);
+                    body.setTextSize(13);
+                }
+                body.setPadding(0, dp(10), 0, 0);
+                card.addView(body);
+            }
 
             TextView consequence = new TextView(service);
             consequence.setText(req.consequence);

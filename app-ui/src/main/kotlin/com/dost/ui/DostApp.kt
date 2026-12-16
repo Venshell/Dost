@@ -1,10 +1,15 @@
 package com.dost.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -15,6 +20,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
 /**
@@ -29,6 +40,8 @@ import androidx.compose.ui.unit.dp
 data class DostUiState(
     val tier: Int = 1,
     val approvalMode: String = "delegate",
+    /** Shell approval-card detail: "simple" (purpose only) / "detailed" (purpose + statement). */
+    val approvalDetailLevel: String = "detailed",
     val paused: Boolean = false,
     val ballEnabled: Boolean = true,
     val ballAlways: Boolean = false,
@@ -85,6 +98,7 @@ data class DostUiState(
 class DostCallbacks(
     val onTierChange: (Int) -> Unit = {},
     val onApprovalModeChange: (String) -> Unit = {},
+    val onApprovalDetailLevelChange: (String) -> Unit = {},
     val onPausedChange: (Boolean) -> Unit = {},
     val onBallEnabledChange: (Boolean) -> Unit = {},
     val onBallAlwaysChange: (Boolean) -> Unit = {},
@@ -164,30 +178,113 @@ fun DostApp(state: DostUiState, callbacks: DostCallbacks) {
                     OnboardingFlow(state, callbacks)
                 } else {
                     var screen by rememberSaveable { mutableStateOf(DostScreen.HOME) }
-                    when (screen) {
-                        DostScreen.HOME -> HomeScreen(
-                            state, callbacks,
-                            onOpenSettings = { screen = DostScreen.SETTINGS },
-                            onOpenSensitive = { screen = DostScreen.SENSITIVE },
-                            onOpenActivityLog = { screen = DostScreen.ACTIVITY_LOG },
-                        )
-                        DostScreen.SETTINGS -> SettingsScreen(
-                            state, callbacks,
-                            onBack = { screen = DostScreen.HOME },
-                            onOpenSensitive = { screen = DostScreen.SENSITIVE },
-                            onOpenApprovalPreview = { screen = DostScreen.APPROVAL_PREVIEW },
-                        )
-                        DostScreen.SENSITIVE -> SensitiveAppsScreen(
-                            state, callbacks,
-                            onBack = { screen = DostScreen.SETTINGS },
-                        )
-                        DostScreen.APPROVAL_PREVIEW -> ApprovalPreviewScreen(
-                            onBack = { screen = DostScreen.SETTINGS },
-                        )
-                        DostScreen.ACTIVITY_LOG -> ActivityLogScreen(
-                            onBack = { screen = DostScreen.HOME },
-                        )
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.weight(1f)) {
+                            when (screen) {
+                                DostScreen.HOME -> HomeScreen(
+                                    state, callbacks,
+                                    onOpenSettings = { screen = DostScreen.SETTINGS },
+                                    onOpenSensitive = { screen = DostScreen.SENSITIVE },
+                                    onOpenActivityLog = { screen = DostScreen.ACTIVITY_LOG },
+                                )
+                                DostScreen.SETTINGS -> SettingsScreen(
+                                    state, callbacks,
+                                    onBack = { screen = DostScreen.HOME },
+                                    onOpenSensitive = { screen = DostScreen.SENSITIVE },
+                                    onOpenApprovalPreview = { screen = DostScreen.APPROVAL_PREVIEW },
+                                )
+                                DostScreen.SENSITIVE -> SensitiveAppsScreen(
+                                    state, callbacks,
+                                    onBack = { screen = DostScreen.SETTINGS },
+                                )
+                                DostScreen.APPROVAL_PREVIEW -> ApprovalPreviewScreen(
+                                    onBack = { screen = DostScreen.SETTINGS },
+                                )
+                                DostScreen.ACTIVITY_LOG -> ActivityLogScreen(
+                                    onBack = { screen = DostScreen.HOME },
+                                )
+                            }
+                        }
+                        NavigationBar {
+                            NavigationBarItem(
+                                selected = screen == DostScreen.HOME,
+                                onClick = { screen = DostScreen.HOME },
+                                icon = { DostNavIcon(0, screen == DostScreen.HOME) },
+                                label = { Text("概览") },
+                            )
+                            NavigationBarItem(
+                                selected = screen == DostScreen.ACTIVITY_LOG,
+                                onClick = { screen = DostScreen.ACTIVITY_LOG },
+                                icon = { DostNavIcon(1, screen == DostScreen.ACTIVITY_LOG) },
+                                label = { Text("活动日志") },
+                            )
+                            NavigationBarItem(
+                                selected = screen == DostScreen.SETTINGS ||
+                                    screen == DostScreen.SENSITIVE ||
+                                    screen == DostScreen.APPROVAL_PREVIEW,
+                                onClick = { screen = DostScreen.SETTINGS },
+                                icon = {
+                                    DostNavIcon(
+                                        2,
+                                        screen == DostScreen.SETTINGS ||
+                                            screen == DostScreen.SENSITIVE ||
+                                            screen == DostScreen.APPROVAL_PREVIEW,
+                                    )
+                                },
+                                label = { Text("设置") },
+                            )
+                        }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Bottom-nav glyphs (0 house, 1 list, 2 gear), stroke-drawn like the logo. */
+@Composable
+private fun DostNavIcon(kind: Int, selected: Boolean) {
+    val color: Color = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Canvas(Modifier.size(24.dp)) {
+        val w = size.width
+        val h = size.height
+        val style = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        when (kind) {
+            0 -> {
+                val path = Path().apply {
+                    moveTo(w * 0.14f, h * 0.48f)
+                    lineTo(w * 0.5f, h * 0.16f)
+                    lineTo(w * 0.86f, h * 0.48f)
+                    moveTo(w * 0.26f, h * 0.4f)
+                    lineTo(w * 0.26f, h * 0.84f)
+                    lineTo(w * 0.74f, h * 0.84f)
+                    lineTo(w * 0.74f, h * 0.4f)
+                }
+                drawPath(path, color, style = style)
+            }
+            1 -> {
+                listOf(0.3f, 0.5f, 0.7f).forEach { y ->
+                    drawLine(color, Offset(w * 0.32f, h * y), Offset(w * 0.84f, h * y), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
+                    drawCircle(color, radius = w * 0.055f, center = Offset(w * 0.16f, h * y))
+                }
+            }
+            else -> {
+                drawCircle(color, radius = w * 0.17f, center = Offset(w / 2, h / 2), style = style)
+                for (i in 0 until 6) {
+                    val a = Math.toRadians((i * 60).toDouble())
+                    val inner = w * 0.3f
+                    val outer = w * 0.42f
+                    drawLine(
+                        color,
+                        Offset(w / 2 + (inner * Math.cos(a)).toFloat(), h / 2 + (inner * Math.sin(a)).toFloat()),
+                        Offset(w / 2 + (outer * Math.cos(a)).toFloat(), h / 2 + (outer * Math.sin(a)).toFloat()),
+                        strokeWidth = w * 0.09f,
+                        cap = StrokeCap.Round,
+                    )
                 }
             }
         }
@@ -201,6 +298,9 @@ internal fun tierName(tier: Int): String = when (tier) {
     3 -> "三级 · Root"
     else -> "一级 · 无障碍"
 }
+
+internal fun approvalDetailName(level: String): String =
+    if (level == "simple") "简单" else "详细"
 
 internal fun approvalName(mode: String): String = when (mode) {
     "ask" -> "严格 Strict"

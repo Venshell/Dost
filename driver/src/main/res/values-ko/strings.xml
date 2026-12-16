@@ -341,4 +341,29 @@
     <string name="ball_shape_squircle">Squircle</string>
     <string name="ball_shape_blob">Blob</string>
     <string name="ball_color_label">Built-in ball colour</string>
+    <!-- Shell approval-card plain-language purposes (m3.19) -->
+    <string name="shell_purpose_install">앱 설치</string>
+    <string name="shell_purpose_uninstall">%1$s 제거</string>
+    <string name="shell_purpose_delete">%1$s 삭제</string>
+    <string name="shell_purpose_reboot">휴대폰 재시작</string>
+    <string name="shell_purpose_settings_write">시스템 설정 변경</string>
+    <string name="shell_purpose_settings_read">시스템 설정 조회</string>
+    <string name="shell_purpose_logcat">문제 진단을 위해 시스템 로그 조회</string>
+    <string name="shell_purpose_dumpsys">시스템 서비스 상태 조회</string>
+    <string name="shell_purpose_list_apps">설치된 앱 목록 조회</string>
+    <string name="shell_purpose_open_app">앱 열기</string>
+    <string name="shell_purpose_stop_app">%1$s 중지</string>
+    <string name="shell_purpose_input">터치 또는 키 입력 시뮬레이션</string>
+    <string name="shell_purpose_screenshot">스크린샷 촬영</string>
+    <string name="shell_purpose_read_file">파일 내용 조회</string>
+    <string name="shell_purpose_list_files">파일 목록 조회</string>
+    <string name="shell_purpose_copy_move">파일 복사 또는 이동</string>
+    <string name="shell_purpose_create_file">파일 또는 폴더 생성</string>
+    <string name="shell_purpose_permissions">파일 권한 변경</string>
+    <string name="shell_purpose_network">네트워크 스위치 변경(Wi-Fi/모바일 데이터)</string>
+    <string name="shell_purpose_prop_write">시스템 속성 변경</string>
+    <string name="shell_purpose_prop_read">시스템 속성 조회</string>
+    <string name="shell_purpose_device_info">기기 기본 정보 조회</string>
+    <string name="shell_purpose_grant">앱에 권한 부여</string>
+    <string name="shell_purpose_generic">시스템 명령 실행</string>
 </resources>

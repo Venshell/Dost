@@ -359,4 +359,29 @@
     <string name="ball_shape_squircle">Squircle</string>
     <string name="ball_shape_blob">Blob</string>
     <string name="ball_color_label">Built-in ball colour</string>
+    <!-- Shell approval-card plain-language purposes (m3.19) -->
+    <string name="shell_purpose_install">Install an app</string>
+    <string name="shell_purpose_uninstall">Uninstall %1$s</string>
+    <string name="shell_purpose_delete">Delete %1$s</string>
+    <string name="shell_purpose_reboot">Restart the phone</string>
+    <string name="shell_purpose_settings_write">Change a system setting</string>
+    <string name="shell_purpose_settings_read">Read a system setting</string>
+    <string name="shell_purpose_logcat">Read the system log to diagnose a problem</string>
+    <string name="shell_purpose_dumpsys">Check system service status</string>
+    <string name="shell_purpose_list_apps">List installed apps</string>
+    <string name="shell_purpose_open_app">Open an app</string>
+    <string name="shell_purpose_stop_app">Stop %1$s</string>
+    <string name="shell_purpose_input">Simulate a touch or key input</string>
+    <string name="shell_purpose_screenshot">Take a screenshot</string>
+    <string name="shell_purpose_read_file">Read a file</string>
+    <string name="shell_purpose_list_files">List files</string>
+    <string name="shell_purpose_copy_move">Copy or move a file</string>
+    <string name="shell_purpose_create_file">Create a file or folder</string>
+    <string name="shell_purpose_permissions">Change file permissions</string>
+    <string name="shell_purpose_network">Change network switches (Wi-Fi / mobile data)</string>
+    <string name="shell_purpose_prop_write">Change a system property</string>
+    <string name="shell_purpose_prop_read">Read a system property</string>
+    <string name="shell_purpose_device_info">Check basic device info</string>
+    <string name="shell_purpose_grant">Grant a permission to an app</string>
+    <string name="shell_purpose_generic">Run a system command</string>
 </resources>

@@ -54,6 +54,7 @@ fun SettingsScreen(
     var tierDialog by rememberSaveable { mutableStateOf(false) }
     var modeDialog by rememberSaveable { mutableStateOf(false) }
     var shellDialog by rememberSaveable { mutableStateOf(false) }
+    var detailDialog by rememberSaveable { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -82,8 +83,15 @@ fun SettingsScreen(
             )
             PreferenceDivider()
             PreferenceRow(
+                title = "命令授权卡详细程度",
+                summary = if (state.approvalDetailLevel == "simple") "只有目的" else "目的 + 命令语句",
+                value = approvalDetailName(state.approvalDetailLevel),
+                showChevron = true,
+                onClick = { detailDialog = true },
+            )
+            PreferenceDivider()
+            PreferenceRow(
                 title = "通用命令执行",
-                summary = "agent 可执行任意 shell 命令",
                 checked = state.genericShell,
                 onCheckedChange = { want ->
                     if (want) shellDialog = true else callbacks.onGenericShellChange(false)
@@ -119,7 +127,6 @@ fun SettingsScreen(
             PreferenceDivider()
             PreferenceRow(
                 title = "视线跟随",
-                summary = "眼睛看向手指触摸的位置",
                 checked = state.ballGaze,
                 onCheckedChange = callbacks.onBallGazeChange,
                 enabled = state.ballEnabled,
@@ -159,7 +166,7 @@ fun SettingsScreen(
                 title = "通知监听",
                 summary = when (state.notificationState) {
                     2 -> "已授权并已连接"
-                    1 -> "已授权但未连接，关开一次可恢复"
+                    1 -> "已授权未连接"
                     else -> "未授权"
                 },
                 showChevron = true,
@@ -255,6 +262,16 @@ fun SettingsScreen(
             },
         )
     }
+    if (detailDialog) {
+        ApprovalDetailDialog(
+            current = state.approvalDetailLevel,
+            onDismiss = { detailDialog = false },
+            onPick = {
+                callbacks.onApprovalDetailLevelChange(it)
+                detailDialog = false
+            },
+        )
+    }
     if (shellDialog) {
         GenericShellDialog(
             onDismiss = { shellDialog = false },
@@ -273,7 +290,6 @@ private fun TierDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Uni
         title = { Text("权限级别") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                BodyText("降级立即生效且不拆虚拟屏；升级后需按引导完成对应授权。")
                 listOf(
                     1 to "一级 · 无障碍 — 零额外权限，风险最低",
                     2 to "二级 · Shizuku — 虚拟屏与悬浮窗增强（推荐）",
@@ -406,6 +422,47 @@ private fun ApprovalModeDialog(state: DostUiState, onDismiss: () -> Unit, onPick
     )
 }
 
+/** Shell approval-card detail: simple = purpose only, detailed = purpose + statement. */
+@Composable
+private fun ApprovalDetailDialog(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("命令授权卡详细程度") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(
+                    Triple("simple", "简单", "只有目的，如「卸载某个应用」"),
+                    Triple("detailed", "详细", "目的 + 命令语句原文"),
+                ).forEach { (level, label, desc) ->
+                    val isCurrent = current == level
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isCurrent) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceContainerLow,
+                            )
+                            .clickable(role = Role.RadioButton) { onPick(level) }
+                            .semantics { selected = isCurrent }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (isCurrent) Text("✓", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
 /** Enabling generic shell: risk copy + confirm button locked for 3 seconds. */
 @Composable
 private fun GenericShellDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
@@ -452,8 +509,6 @@ fun SensitiveAppsScreen(state: DostUiState, callbacks: DostCallbacks, onBack: ()
         Modifier.fillMaxSize().padding(horizontal = ScreenPadding, vertical = 16.dp),
     ) {
         ScreenHeader("敏感 App 名单", onBack)
-        BodyText("金融、支付、密码类应用建议设为强制每次授权；完全禁止后任何档位都拦截。")
-        Spacer(Modifier.height(16.dp))
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
