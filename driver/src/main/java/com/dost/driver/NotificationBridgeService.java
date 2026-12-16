@@ -41,9 +41,13 @@ public class NotificationBridgeService extends NotificationListenerService {
         return DostHost.notificationAccessGranted(ctx);
     }
 
+    private static volatile long lastRebindAt;
+
     /** Ask the system to (re)bind the listener when granted but not connected. */
     public static void ensureBound(Context ctx) {
-        if (instance == null && isGranted(ctx)) {
+        long now = System.currentTimeMillis();
+        if (instance == null && isGranted(ctx) && now - lastRebindAt > 10_000) {
+            lastRebindAt = now;
             try {
                 requestRebind(new ComponentName(ctx, NotificationBridgeService.class));
             } catch (Exception ignored) {

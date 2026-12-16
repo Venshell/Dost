@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
             funnelReady = snap.funnelReady,
             mcpUrl = snap.mcpUrl ?: "",
             batteryExempt = snap.batteryExempt,
+            autostartHandled = snap.autostartHandled,
+            bgPopupHandled = snap.bgPopupHandled,
             onboardingStep = prefs.getInt(KEY_ONBOARDING_STEP, 0),
             sensitiveModes = runCatching { DostHost.sensitiveModes(this) }.getOrDefault(emptyMap()),
             installedApps = installedApps,
@@ -207,6 +209,7 @@ class MainActivity : ComponentActivity() {
             }
         },
         onOpenBackgroundSettings = { openBackgroundSettings() },
+        onMarkOptionalHandled = { DostHost.markOptionalHandled(this, it); refresh() },
         onPickBallImage = { pickBallImage.launch("image/*") },
         onOpenDefaultAssistantSettings = {
             val intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)

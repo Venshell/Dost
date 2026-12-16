@@ -40,6 +40,8 @@ final class TouchGazeTracker {
     private final Context ctx;
     private final Listener listener;
     private volatile boolean running;
+    /** Last position actually emitted; 0 = stream never produced data. */
+    private volatile long lastEmitAt;
     private volatile Process process;
     private Thread thread;
     // Discovered once per process lifetime; the panel does not change.
@@ -54,6 +56,17 @@ final class TouchGazeTracker {
 
     boolean isRunning() {
         return running;
+    }
+
+    /**
+     * True only while real finger positions are flowing. A live but
+     * silent stream (wrong evdev node, buffering, permission) must not
+     * suppress the accessibility fallback — that combination left the
+     * gaze completely dead on device while looking "running".
+     */
+    boolean isEmitting() {
+        return running && lastEmitAt > 0
+                && SystemClock.uptimeMillis() - lastEmitAt < 2500;
     }
 
     /** Starts the reader if not already running. Safe to call repeatedly. */
@@ -78,8 +91,13 @@ final class TouchGazeTracker {
     private void run() {
         try {
             if (cachedPath == null && !discover()) return;
-            Process p = ShizukuShell.newProcess(
-                    new String[] {"getevent", "-lt", cachedPath}, null);
+            if (!cachedPath.matches("/dev/input/event[0-9]+")) {
+                cachedPath = null;
+                return;
+            }
+            Process p = ShizukuShell.newProcess(new String[] {
+                    "sh", "-c", "exec /system/bin/getevent -lt " + cachedPath}, null);
+            drainStderr(p);
             process = p;
             if (!running) {
                 p.destroy();
@@ -90,11 +108,32 @@ final class TouchGazeTracker {
         } catch (Throwable t) {
             Log.w(TAG, "touch gaze stream failed: " + t.getMessage());
         } finally {
+            if (lastEmitAt == 0) cachedPath = null; // wrong node? rediscover
             Process p = process;
             process = null;
             if (p != null) p.destroy();
             running = false;
         }
+    }
+
+    /** getevent errors go to stderr; an undrained pipe can also block it. */
+    private void drainStderr(Process p) {
+        Thread t = new Thread(() -> {
+            try (BufferedReader err = new BufferedReader(new InputStreamReader(
+                    p.getErrorStream(), StandardCharsets.UTF_8))) {
+                String line;
+                boolean logged = false;
+                while ((line = err.readLine()) != null) {
+                    if (!logged && !line.trim().isEmpty()) {
+                        Log.w(TAG, "touch gaze getevent: " + line.trim());
+                        logged = true;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }, "dost-touch-gaze-err");
+        t.setDaemon(true);
+        t.start();
     }
 
     /** Finds the touchscreen evdev node and its ABS_MT ranges. */
@@ -105,6 +144,7 @@ final class TouchGazeTracker {
             String path = null;
             int maxX = 0, maxY = 0;
             boolean direct = false;
+            boolean tracking = false;
             String bestPath = null;
             int bestMaxX = 0, bestMaxY = 0;
             long bestArea = -1;
@@ -113,7 +153,7 @@ final class TouchGazeTracker {
                 if (s.startsWith("add device")) {
                     // Flush the previous device block.
                     if (path != null && maxX > 0 && maxY > 0) {
-                        long area = (long) maxX * maxY + (direct ? Long.MAX_VALUE / 2 : 0);
+                        long area = score(maxX, maxY, direct, tracking);
                         if (area > bestArea) {
                             bestArea = area;
                             bestPath = path;
@@ -126,16 +166,23 @@ final class TouchGazeTracker {
                     maxX = 0;
                     maxY = 0;
                     direct = false;
+                    tracking = false;
+                } else if (s.contains("ABS_MT_TRACKING_ID")) {
+                    tracking = true;
                 } else if (s.contains("ABS_MT_POSITION_X")) {
                     maxX = parseMax(s);
                 } else if (s.contains("ABS_MT_POSITION_Y")) {
+                    maxY = parseMax(s);
+                } else if (s.contains("ABS_X") && maxX == 0) {
+                    maxX = parseMax(s);
+                } else if (s.contains("ABS_Y") && maxY == 0) {
                     maxY = parseMax(s);
                 } else if (s.contains("INPUT_PROP_DIRECT")) {
                     direct = true;
                 }
             }
             if (path != null && maxX > 0 && maxY > 0) {
-                long area = (long) maxX * maxY + (direct ? Long.MAX_VALUE / 2 : 0);
+                long area = score(maxX, maxY, direct, tracking);
                 if (area > bestArea) {
                     bestPath = path;
                     bestMaxX = maxX;
@@ -149,6 +196,7 @@ final class TouchGazeTracker {
             cachedPath = bestPath;
             cachedMaxX = bestMaxX;
             cachedMaxY = bestMaxY;
+            Log.i(TAG, "touch gaze node " + bestPath + " max " + bestMaxX + "x" + bestMaxY);
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "touch gaze discovery failed: " + t.getMessage());
@@ -156,8 +204,16 @@ final class TouchGazeTracker {
         }
     }
 
+    private static long score(int maxX, int maxY, boolean direct, boolean tracking) {
+        long s = (long) maxX * maxY;
+        if (tracking) s += Long.MAX_VALUE / 4;
+        if (direct) s += Long.MAX_VALUE / 2;
+        return s;
+    }
+
     private static int parseMax(String line) {
         int i = line.indexOf("max ");
+        if (i < 0) i = line.indexOf("max=");
         if (i < 0) return 0;
         int j = i + 4;
         int k = j;
@@ -223,6 +279,16 @@ final class TouchGazeTracker {
                         dirty = true;
                     }
                     break;
+                case "ABS_X": // single-touch panels without MT axes
+                    if (followSlot < 0) followSlot = 0;
+                    curX = (int) value;
+                    dirty = true;
+                    break;
+                case "ABS_Y":
+                    if (followSlot < 0) followSlot = 0;
+                    curY = (int) value;
+                    dirty = true;
+                    break;
                 case "BTN_TOUCH":
                     if (value == 0 && followSlot >= 0) {
                         followSlot = -1;
@@ -235,7 +301,11 @@ final class TouchGazeTracker {
                     if (dirty && followSlot >= 0 && curX >= 0 && curY >= 0) {
                         long now = SystemClock.uptimeMillis();
                         if (now - lastEmitAt >= 16) {
+                            if (this.lastEmitAt == 0) {
+                                Log.i(TAG, "touch gaze first position received");
+                            }
                             lastEmitAt = now;
+                            this.lastEmitAt = now;
                             dirty = false;
                             listener.onTouch(
                                     clamp01(curX / (float) cachedMaxX),

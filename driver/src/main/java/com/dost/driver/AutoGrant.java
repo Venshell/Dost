@@ -63,7 +63,7 @@ final class AutoGrant {
         audit(app, "start tier=" + Prefs.permissionTier(app) + " backend_uid=" + uid);
         if (!ShizukuShell.permissionGranted()) {
             audit(app, "abort reason=shizuku_not_granted");
-            return "Shizuku 尚未授权，先点下方「请求授权」，批准后再一键自动授权。";
+            return "Shizuku 尚未授权，批准后再自动授权。";
         }
         grantRuntimePermissions(app, pkg);
         step(app, "悬浮窗",
@@ -81,13 +81,20 @@ final class AutoGrant {
                 "cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow");
         step(app, "待机分组",
                 "am set-standby-bucket " + pkg + " active");
-        NotificationBridgeService.ensureBound(app);
+        healNotificationBinding(app, pkg);
+        // Backend side of the optional vendor rows is covered above
+        // (RUN_IN_BACKGROUND / RUN_ANY_IN_BACKGROUND / standby bucket /
+        // overlay appop); mark them handled so they do not hang.
+        Prefs.setOptionalHandled(app, Prefs.KEY_OPT_AUTOSTART_DONE);
+        Prefs.setOptionalHandled(app, Prefs.KEY_OPT_BG_POPUP_DONE);
         KeepAlive.applyTierPolicy(app);
 
         // Honest summary from re-checked state, not exit codes.
         StringBuilder out = new StringBuilder();
         out.append(check("无障碍服务", DostHost.accessibilityOn(app)));
-        out.append(check("通知访问", DostHost.notificationState(app) > 0));
+        // Granted-but-unbound (1) is NOT done: the row shows 去修复, so
+        // the summary must not claim ✓ for it either.
+        out.append(check("通知访问", DostHost.notificationState(app) == 2));
         out.append(check("悬浮窗", Settings.canDrawOverlays(app)));
         out.append(check("电池优化白名单", KeepAlive.batteryExempt(app)));
         out.append(check("通知权限",
@@ -95,6 +102,31 @@ final class AutoGrant {
                         == PackageManager.PERMISSION_GRANTED));
         audit(app, "done " + out.toString().replace('\n', ' ').trim());
         return out.toString().trim();
+    }
+
+    /**
+     * Granted-but-unbound listener: requestRebind alone is a no-op in
+     * practice (it only undoes requestUnbind). Toggling the component
+     * enabled state via shell is the programmatic equivalent of the
+     * user flipping the settings switch off/on — grant storage is
+     * separate, so access is not lost — and the system rebinds.
+     */
+    private static void healNotificationBinding(Context app, String pkg) {
+        NotificationBridgeService.ensureBound(app);
+        if (DostHost.notificationState(app) != 1) return;
+        String component = pkg + "/" + NotificationBridgeService.class.getName();
+        exec(app, "notification_rebind_off", "pm disable " + component);
+        exec(app, "notification_rebind_on", "pm enable " + component);
+        NotificationBridgeService.ensureBound(app);
+        for (int i = 0; i < 10 && DostHost.notificationState(app) == 1; i++) {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        audit(app, "notification_binding state=" + DostHost.notificationState(app));
     }
 
     private static String check(String label, boolean ok) {

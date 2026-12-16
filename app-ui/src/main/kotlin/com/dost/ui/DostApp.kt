@@ -53,6 +53,9 @@ data class DostUiState(
     val funnelReady: Boolean = false,
     val mcpUrl: String = "",
     val batteryExempt: Boolean = false,
+    /** Optional vendor rows already handled; shown green, not hanging. */
+    val autostartHandled: Boolean = false,
+    val bgPopupHandled: Boolean = false,
     /** Persisted onboarding step so an interrupted setup resumes in place. */
     val onboardingStep: Int = 0,
     val sensitiveModes: Map<String, String> = emptyMap(),
@@ -93,6 +96,8 @@ class DostCallbacks(
     val onRequestBatteryExemption: () -> Unit = {},
     /** Vendor autostart / background-run settings (ColorOS etc.). */
     val onOpenBackgroundSettings: () -> Unit = {},
+    /** Marks an optional vendor row handled ("autostart" / "bg_popup"). */
+    val onMarkOptionalHandled: (String) -> Unit = {},
     val onPickBallImage: () -> Unit = {},
     val onOpenDefaultAssistantSettings: () -> Unit = {},
     /** Real round-trip check; returns honest result copy. Called off the main thread. */

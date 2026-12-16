@@ -78,6 +78,9 @@ public final class DostHost {
         public String mcpUrl;
         /** Battery-optimization whitelist granted. */
         public boolean batteryExempt;
+        /** Optional vendor rows already handled (see Prefs keys). */
+        public boolean autostartHandled;
+        public boolean bgPopupHandled;
     }
 
     public static Snapshot snapshot(Context ctx) {
@@ -116,6 +119,8 @@ public final class DostHost {
         s.shizukuGranted = ShizukuShell.permissionGranted();
         s.shizukuUid = ShizukuShell.uid();
         s.batteryExempt = KeepAlive.batteryExempt(app);
+        s.autostartHandled = Prefs.optionalHandled(app, Prefs.KEY_OPT_AUTOSTART_DONE);
+        s.bgPopupHandled = Prefs.optionalHandled(app, Prefs.KEY_OPT_BG_POPUP_DONE);
         return s;
     }
 
@@ -191,6 +196,14 @@ public final class DostHost {
     public static void setBallAlways(Context ctx, boolean always) {
         Prefs.setBallAlwaysShow(ctx.getApplicationContext(), always);
         PhoneAccessibilityService.applyFloatingBallPrefs();
+    }
+
+    /** Optional vendor row handled ("autostart" / "bg_popup"). */
+    public static void markOptionalHandled(Context ctx, String which) {
+        Prefs.setOptionalHandled(ctx.getApplicationContext(),
+                "bg_popup".equals(which)
+                        ? Prefs.KEY_OPT_BG_POPUP_DONE
+                        : Prefs.KEY_OPT_AUTOSTART_DONE);
     }
 
     public static void setBallGaze(Context ctx, boolean enabled) {

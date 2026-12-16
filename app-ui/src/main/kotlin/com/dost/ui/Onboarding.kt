@@ -120,6 +120,7 @@ private fun StepScaffold(
         }
         PrimaryButton(primaryText, onPrimary, enabled = primaryEnabled)
         if (secondary != null) {
+            Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { secondary() }
         } else {
             Spacer(Modifier.height(12.dp))
@@ -292,19 +293,16 @@ private fun GrantStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -
     // API, so those rows are guided but optional.
     val allOk = state.accessibilityOn && state.notificationState > 0 &&
         state.overlayGranted && state.batteryExempt && tierOk
-    var autoGranting by remember { mutableStateOf(false) }
-    var autoResult by rememberSaveable { mutableStateOf<String?>(null) }
     var autoRan by rememberSaveable { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     // Tier 2/3 arrives here with the backend already approved (TierStep
-    // gates on it): run the self-grant automatically, rows tick as the
-    // 1s state refresh observes each grant. The button below is retry.
+    // gates on it): run the self-grant automatically. No button, no
+    // result form — each row below turns green as the 1s state refresh
+    // observes its grant; rows that stay ungranted keep their manual
+    // action as the fallback.
     LaunchedEffect(state.tier, state.shizukuGranted) {
         if (state.tier >= 2 && state.shizukuGranted && !autoRan) {
             autoRan = true
-            autoGranting = true
-            autoResult = withContext(Dispatchers.IO) { callbacks.onAutoGrant() }
-            autoGranting = false
+            withContext(Dispatchers.IO) { callbacks.onAutoGrant() }
         }
     }
     StepScaffold(
@@ -313,36 +311,6 @@ private fun GrantStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -
         onPrimary = onNext,
         primaryEnabled = allOk,
     ) {
-        if (state.tier >= 2) {
-            // Backend already approved: grant everything below in one tap
-            // instead of walking system settings row by row. Rows stay as
-            // the manual fallback (and for what shell cannot grant).
-            PrimaryButton(
-                text = if (autoGranting) "正在自动授权…" else "一键自动授权",
-                enabled = state.shizukuGranted && !autoGranting,
-                onClick = {
-                    autoGranting = true
-                    scope.launch {
-                        autoResult = withContext(Dispatchers.IO) { callbacks.onAutoGrant() }
-                        autoGranting = false
-                    }
-                },
-            )
-            if (!state.shizukuGranted) {
-                BodyText("先在下方批准 Shizuku 授权，再一键自动授权其余权限。")
-            }
-            if (autoResult != null) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(16.dp),
-                ) {
-                    Text(autoResult!!, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
         GrantRow(
             title = "无障碍服务",
             granted = state.accessibilityOn,
@@ -368,19 +336,28 @@ private fun GrantStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -
             actionText = "去开启",
             onAction = callbacks.onRequestBatteryExemption,
         )
+        // No reliable detection API for vendor switches: tier 2/3
+        // auto-grant marks these handled, and sending the user to the
+        // vendor page marks them too — green on return, never hanging.
         GrantRow(
             title = "自启动 / 后台运行",
-            granted = false,
+            granted = state.autostartHandled,
             optional = true,
             actionText = "去设置",
-            onAction = callbacks.onOpenBackgroundSettings,
+            onAction = {
+                callbacks.onMarkOptionalHandled("autostart")
+                callbacks.onOpenBackgroundSettings()
+            },
         )
         GrantRow(
             title = "后台弹出界面",
-            granted = false,
+            granted = state.bgPopupHandled,
             optional = true,
             actionText = "去设置",
-            onAction = callbacks.onOpenBackgroundSettings,
+            onAction = {
+                callbacks.onMarkOptionalHandled("bg_popup")
+                callbacks.onOpenBackgroundSettings()
+            },
         )
         if (state.tier >= 2) {
             GrantRow(
@@ -410,7 +387,10 @@ private fun GrantRow(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(
+                if (granted && !warn) DostBrand.Healthy.copy(alpha = 0.14f)
+                else MaterialTheme.colorScheme.surfaceContainerLow,
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

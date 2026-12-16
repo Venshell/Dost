@@ -53,6 +53,12 @@ final class Prefs {
     public static final String KEY_BALL_ENABLED = "ball_enabled";
     /** Eyes follow the finger (default on); off stops the touch-gaze stream. */
     public static final String KEY_BALL_GAZE = "ball_gaze";
+    /** Optional vendor rows (autostart / background popup) have no
+     *  reliable detection API; once the user has been sent to the
+     *  vendor page (or tier 2/3 auto-grant covered the backend side)
+     *  the row is marked handled instead of hanging forever. */
+    public static final String KEY_OPT_AUTOSTART_DONE = "opt_autostart_done";
+    public static final String KEY_OPT_BG_POPUP_DONE = "opt_bg_popup_done";
     /** User-picked ball icon file name inside filesDir/ball/, empty = neutral default. */
     public static final String KEY_BALL_ICON = "ball_icon";
     /** Settings-picked icon wins over agent uploads until restored to default. */
@@ -298,6 +304,16 @@ final class Prefs {
     public static void setBallGazeEnabled(Context ctx, boolean enabled) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_BALL_GAZE, enabled).apply();
+    }
+
+    public static boolean optionalHandled(Context ctx, String key) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(key, false);
+    }
+
+    public static void setOptionalHandled(Context ctx, String key) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(key, true).apply();
     }
 
     public static String ballIconName(Context ctx) {

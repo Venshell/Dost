@@ -273,13 +273,15 @@ final class FloatingUi {
      */
     void onAccessibilityTouchPoint(float xPx, float yPx) {
         if (!Prefs.ballGazeEnabled(service)) return;
-        if (gazeTracker != null && gazeTracker.isRunning()) return;
+        // Only a stream that is actually emitting wins; a silent one
+        // (wrong node / no permission) must not kill the fallback.
+        if (gazeTracker != null && gazeTracker.isEmitting()) return;
         DisplayMetrics dm = service.getResources().getDisplayMetrics();
         queueGaze(xPx, yPx, dm.widthPixels, dm.heightPixels, false);
     }
 
     void onTouchInteractionEnd() {
-        if (gazeTracker != null && gazeTracker.isRunning()) return;
+        if (gazeTracker != null && gazeTracker.isEmitting()) return;
         ui.post(() -> {
             if (ballFace != null) ballFace.releaseTouchGaze();
         });
