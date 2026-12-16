@@ -203,17 +203,33 @@ private fun ScreenMock(title: String, caption: String, active: Boolean, modifier
 @Composable
 private fun TierStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -> Unit) {
     // No pre-selection: high privilege must be tapped by the user personally.
+    // Picking tier 2/3 fires the Shizuku permission dialog (root probe)
+    // immediately, and Continue stays locked until the backend is
+    // actually granted — tier 3 additionally requires uid 0. Tier 1 has
+    // no backend to approve and proceeds straight to manual grants.
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
+    val backendOk = when (selected) {
+        3 -> state.shizukuGranted && state.shizukuUid == 0
+        2 -> state.shizukuGranted
+        else -> selected == 1
+    }
+    fun pick(tier: Int) {
+        selected = tier
+        callbacks.onTierChange(tier)
+        if (tier >= 2 && state.shizukuBinderAlive && !state.shizukuGranted) {
+            callbacks.onRequestShizukuPermission()
+        }
+    }
     StepScaffold(
         title = "让 agent 用哪一级权限",
         primaryText = "用这一级继续",
         onPrimary = onNext,
-        primaryEnabled = selected != null,
+        primaryEnabled = backendOk,
     ) {
         SelectCard(
             title = "一级 · 无障碍",
             selected = selected == 1,
-            onClick = { selected = 1; callbacks.onTierChange(1) },
+            onClick = { pick(1) },
         ) {
             BulletList(listOf("看屏幕、点按、输入", "零额外权限"))
         }
@@ -221,7 +237,7 @@ private fun TierStep(state: DostUiState, callbacks: DostCallbacks, onNext: () ->
             title = "二级 · Shizuku",
             selected = selected == 2,
             badge = "推荐",
-            onClick = { selected = 2; callbacks.onTierChange(2) },
+            onClick = { pick(2) },
         ) {
             BulletList(listOf("ADB 级能力与虚拟屏", "悬浮窗增强"))
         }
@@ -229,9 +245,33 @@ private fun TierStep(state: DostUiState, callbacks: DostCallbacks, onNext: () ->
             title = "三级 · Root",
             selected = selected == 3,
             danger = true,
-            onClick = { selected = 3; callbacks.onTierChange(3) },
+            onClick = { pick(3) },
         ) {
             BulletList(listOf("镜像推流、跨屏搬运", "风险最高"))
+        }
+        if (selected != null && selected!! >= 2 && !backendOk) {
+            when {
+                !state.shizukuBinderAlive -> {
+                    BodyText("Shizuku 未运行，先启动它再回来授权。")
+                    OutlinedButton(
+                        onClick = callbacks.onOpenShizuku,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(percent = 50),
+                    ) { Text("打开 Shizuku") }
+                }
+                !state.shizukuGranted -> {
+                    BodyText("等待 Shizuku 授权，批准后自动解锁继续。")
+                    OutlinedButton(
+                        onClick = callbacks.onRequestShizukuPermission,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(percent = 50),
+                    ) { Text("重新请求授权") }
+                }
+                else -> BodyText(
+                    "Shizuku 当前不是 root 模式（uid ${state.shizukuUid}），" +
+                        "三级需要以 root 启动 Shizuku，或退回选二级。",
+                )
+            }
         }
     }
 }
@@ -252,15 +292,57 @@ private fun GrantStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -
     // API, so those rows are guided but optional.
     val allOk = state.accessibilityOn && state.notificationState > 0 &&
         state.overlayGranted && state.batteryExempt && tierOk
+    var autoGranting by remember { mutableStateOf(false) }
+    var autoResult by rememberSaveable { mutableStateOf<String?>(null) }
+    var autoRan by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // Tier 2/3 arrives here with the backend already approved (TierStep
+    // gates on it): run the self-grant automatically, rows tick as the
+    // 1s state refresh observes each grant. The button below is retry.
+    LaunchedEffect(state.tier, state.shizukuGranted) {
+        if (state.tier >= 2 && state.shizukuGranted && !autoRan) {
+            autoRan = true
+            autoGranting = true
+            autoResult = withContext(Dispatchers.IO) { callbacks.onAutoGrant() }
+            autoGranting = false
+        }
+    }
     StepScaffold(
         title = "授予权限",
         primaryText = "继续",
         onPrimary = onNext,
         primaryEnabled = allOk,
-        secondary = if (state.tier > 1) {
-            { SecondaryTextButton("降级回一级", onClick = { callbacks.onTierChange(1) }) }
-        } else null,
     ) {
+        if (state.tier >= 2) {
+            // Backend already approved: grant everything below in one tap
+            // instead of walking system settings row by row. Rows stay as
+            // the manual fallback (and for what shell cannot grant).
+            PrimaryButton(
+                text = if (autoGranting) "正在自动授权…" else "一键自动授权",
+                enabled = state.shizukuGranted && !autoGranting,
+                onClick = {
+                    autoGranting = true
+                    scope.launch {
+                        autoResult = withContext(Dispatchers.IO) { callbacks.onAutoGrant() }
+                        autoGranting = false
+                    }
+                },
+            )
+            if (!state.shizukuGranted) {
+                BodyText("先在下方批准 Shizuku 授权，再一键自动授权其余权限。")
+            }
+            if (autoResult != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(16.dp),
+                ) {
+                    Text(autoResult!!, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
         GrantRow(
             title = "无障碍服务",
             granted = state.accessibilityOn,

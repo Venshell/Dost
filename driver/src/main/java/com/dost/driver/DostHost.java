@@ -138,6 +138,19 @@ public final class DostHost {
         ShizukuShell.requestPermission();
     }
 
+    /**
+     * Tier 2/3 one-tap self-grant: with the Shizuku/root backend already
+     * approved, grant Dost's own runtime permissions, appops,
+     * accessibility + notification-listener entries and battery
+     * whitelist via shell, instead of sending the user through system
+     * settings row by row. Blocking (shell round-trips) — call off the
+     * main thread. Returns a zh-CN per-item summary from re-checked
+     * state. See {@link AutoGrant} for scope and what stays manual.
+     */
+    public static String autoGrant(Context ctx) {
+        return AutoGrant.run(ctx);
+    }
+
     // ------------------------------------------------------------- setters
 
     /** Records the tier; tier >= 2 also turns the Shizuku backend switch on (Prefs semantics). */

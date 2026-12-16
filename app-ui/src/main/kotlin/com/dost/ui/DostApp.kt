@@ -81,6 +81,11 @@ class DostCallbacks(
     val onOpenOverlaySettings: () -> Unit = {},
     /** Triggers Shizuku's permission dialog (tier 2/3). */
     val onRequestShizukuPermission: () -> Unit = {},
+    /**
+     * Tier 2/3 one-tap self-grant via the approved Shizuku/root backend;
+     * returns a per-item summary. Blocking — called off the main thread.
+     */
+    val onAutoGrant: () -> String = { "" },
     /** Opens the Tailscale login URL in the browser. */
     val onOpenTailscaleLogin: (String) -> Unit = {},
     /** (Re)starts BridgeService / tsfunnel. */

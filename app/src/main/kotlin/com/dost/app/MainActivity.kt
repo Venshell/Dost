@@ -176,6 +176,13 @@ class MainActivity : ComponentActivity() {
             DostHost.requestShizukuPermission()
             refresh()
         },
+        onAutoGrant = {
+            // Blocking shell round-trips; onboarding calls this on IO.
+            val summary = runCatching { DostHost.autoGrant(this) }
+                .getOrElse { "自动授权失败：${it.message ?: it.javaClass.simpleName}" }
+            refresh()
+            summary
+        },
         onOpenTailscaleLogin = { url ->
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 .onFailure { toast("无法打开浏览器") }
