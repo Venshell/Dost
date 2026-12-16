@@ -76,6 +76,10 @@ public final class DostHost {
         public boolean tsLoggedIn;
         public boolean funnelReady;
         public String mcpUrl;
+        /** ACME certificate for the funnel hostname still being provisioned. */
+        public boolean certProvisioning;
+        /** Non-empty while Funnel/MagicDNS/HTTPS is not enabled for the tailnet. */
+        public String setupError;
         /** Battery-optimization whitelist granted. */
         public boolean batteryExempt;
         /** Optional vendor rows already handled (see Prefs keys). */
@@ -114,6 +118,8 @@ public final class DostHost {
                 || ("Running".equals(bs.tsBackendState) && bs.tsOnline && !bs.tsKeyExpired);
         s.funnelReady = bs.funnelReady;
         s.mcpUrl = bs.mcpUrl;
+        s.certProvisioning = bs.certProvisioning;
+        s.setupError = bs.setupError;
         s.overlayGranted = Settings.canDrawOverlays(app);
         s.shizukuBinderAlive = ShizukuShell.binderAlive();
         s.shizukuGranted = ShizukuShell.permissionGranted();

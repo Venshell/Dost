@@ -52,6 +52,10 @@ data class DostUiState(
     val tsLoggedIn: Boolean = false,
     val funnelReady: Boolean = false,
     val mcpUrl: String = "",
+    /** Funnel certificate still provisioning: logged in + address known, not yet serving. */
+    val certProvisioning: Boolean = false,
+    /** Non-empty while Funnel/MagicDNS/HTTPS is not enabled for the tailnet. */
+    val setupError: String = "",
     val batteryExempt: Boolean = false,
     /** Optional vendor rows already handled; shown green, not hanging. */
     val autostartHandled: Boolean = false,

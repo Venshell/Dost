@@ -439,13 +439,21 @@ internal fun StatusLine(ok: Boolean, text: String, warn: Boolean = false) {
 @Composable
 private fun PairingStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -> Unit) {
     // Real connection step: BridgeService/tsfunnel state, Tailscale login
-    // when the node asks for auth, pairing code once issued. Continue is
-    // gated on Funnel being ready; "稍后配对" is the explicit bypass.
+    // when the node asks for auth, pairing code once issued.
+    // Pairable = logged in with a known MCP address. That lands well
+    // before funnelReady: tsfunnel emits MCP_URL right after login, but
+    // READY waits for the hostname's certificate (a fresh dost-N name
+    // can take minutes). Gating copy/continue on funnelReady left the
+    // user logged in, address on screen, and no next step — so gate on
+    // pairable and let the copy say the certificate may still be coming.
+    // "稍后配对" is the explicit bypass.
+    val pairable = state.tsLoggedIn && state.mcpUrl.isNotBlank() &&
+        state.pairingCode.isNotBlank()
     StepScaffold(
         title = "连接你的 agent",
         primaryText = "继续",
         onPrimary = onNext,
-        primaryEnabled = state.funnelReady,
+        primaryEnabled = pairable,
         secondary = { SecondaryTextButton("稍后配对", onNext) },
     ) {
         GrantRow(
@@ -497,8 +505,25 @@ private fun PairingStep(state: DostUiState, callbacks: DostCallbacks, onNext: ()
                 )
             }
             Spacer(Modifier.height(12.dp))
-            BodyText(if (state.funnelReady) "等待 agent 连接，连接时须在本机确认" else "登录完成后自动继续")
-            if (state.funnelReady) {
+            BodyText(
+                when {
+                    !state.serviceRunning -> "点上方「启动」启动本地服务"
+                    !state.tsLoggedIn && state.authUrl.isBlank() ->
+                        "等待 Tailscale 登录链接…"
+                    !state.tsLoggedIn -> "点上方「去登录」完成 Tailscale 登录"
+                    state.setupError.isNotBlank() ->
+                        "Funnel 还没开启，先在 Tailscale 后台开启 Funnel；提示词可先复制"
+                    state.funnelReady ->
+                        "复制连接提示词发给你的 agent，agent 连接时在本机确认"
+                    state.certProvisioning ->
+                        "复制连接提示词发给你的 agent，agent 连接时在本机确认。" +
+                            "证书准备中，连接可能要稍等片刻"
+                    else ->
+                        "复制连接提示词发给你的 agent，agent 连接时在本机确认。" +
+                            "Funnel 准备中，连接可能要稍等片刻"
+                },
+            )
+            if (pairable) {
                 Spacer(Modifier.height(12.dp))
                 CopyConnectionPromptButton(state)
             }

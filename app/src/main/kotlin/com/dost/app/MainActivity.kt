@@ -117,6 +117,8 @@ class MainActivity : ComponentActivity() {
             tsLoggedIn = snap.tsLoggedIn,
             funnelReady = snap.funnelReady,
             mcpUrl = snap.mcpUrl ?: "",
+            certProvisioning = snap.certProvisioning,
+            setupError = snap.setupError ?: "",
             batteryExempt = snap.batteryExempt,
             autostartHandled = snap.autostartHandled,
             bgPopupHandled = snap.bgPopupHandled,
