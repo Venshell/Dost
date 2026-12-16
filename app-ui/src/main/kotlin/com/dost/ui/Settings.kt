@@ -100,9 +100,29 @@ fun SettingsScreen(
         SectionTitle("监督与显示")
         PreferenceGroup {
             PreferenceRow(
+                title = "悬浮球",
+                summary = when {
+                    !state.ballEnabled -> "已关闭"
+                    state.ballAlways -> "一直显示"
+                    else -> "agent 工作时显示"
+                },
+                checked = state.ballEnabled,
+                onCheckedChange = callbacks.onBallEnabledChange,
+            )
+            PreferenceDivider()
+            PreferenceRow(
                 title = "悬浮球常显",
                 checked = state.ballAlways,
                 onCheckedChange = callbacks.onBallAlwaysChange,
+                enabled = state.ballEnabled,
+            )
+            PreferenceDivider()
+            PreferenceRow(
+                title = "视线跟随",
+                summary = "眼睛看向手指触摸的位置",
+                checked = state.ballGaze,
+                onCheckedChange = callbacks.onBallGazeChange,
+                enabled = state.ballEnabled,
             )
             PreferenceDivider()
             PreferenceRow(

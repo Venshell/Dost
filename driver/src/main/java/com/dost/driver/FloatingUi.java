@@ -93,6 +93,8 @@ final class FloatingUi {
     // long enough to compute a direction.
     private TouchGazeTracker gazeTracker;
     private long gazeRetryAt;
+    /** Last seen ball_gaze pref, so turning it off releases the gaze once. */
+    private boolean lastGazeEnabled = true;
     private int displayRotation = Surface.ROTATION_0;
     private final java.util.concurrent.atomic.AtomicBoolean gazePostQueued =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -140,6 +142,14 @@ final class FloatingUi {
         ui.post(this::refreshBall);
     }
 
+    /** Ball prefs flipped in settings: show/hide and gaze on/off at once. */
+    void applyBallPrefs() {
+        ui.post(() -> {
+            refreshBall();
+            manageTouchGaze();
+        });
+    }
+
     private void tick() {
         if (destroyed) return;
         try {
@@ -169,10 +179,17 @@ final class FloatingUi {
             displayRotation = wm.getDefaultDisplay().getRotation();
         } catch (Exception ignored) {
         }
+        boolean gazeEnabled = Prefs.ballGazeEnabled(service);
+        if (gazeEnabled != lastGazeEnabled) {
+            lastGazeEnabled = gazeEnabled;
+            // Release once on the off edge; releaseTouchGaze is not
+            // idempotent across ticks (it pushes the return window out).
+            if (!gazeEnabled && ballFace != null) ballFace.releaseTouchGaze();
+        }
         boolean faceShown = ballShown && ballFace != null
                 && ballFace.getVisibility() == View.VISIBLE
                 && !suppressedForScreenshot;
-        boolean wanted = faceShown
+        boolean wanted = gazeEnabled && faceShown
                 && Prefs.permissionTier(service) >= 2
                 && ShizukuShell.binderAlive()
                 && ShizukuShell.permissionGranted()
@@ -255,6 +272,7 @@ final class FloatingUi {
      * running, so the two sources never fight.
      */
     void onAccessibilityTouchPoint(float xPx, float yPx) {
+        if (!Prefs.ballGazeEnabled(service)) return;
         if (gazeTracker != null && gazeTracker.isRunning()) return;
         DisplayMetrics dm = service.getResources().getDisplayMetrics();
         queueGaze(xPx, yPx, dm.widthPixels, dm.heightPixels, false);
@@ -338,6 +356,7 @@ final class FloatingUi {
     }
 
     private boolean ballShouldShow() {
+        if (!Prefs.ballEnabled(service)) return false;
         if (Prefs.ballAlwaysShow(service)) return true;
         if (VirtualDisplayClient.get().isAlive()) return true;
         return System.currentTimeMillis() - lastAgentActionAtMs < 15_000;

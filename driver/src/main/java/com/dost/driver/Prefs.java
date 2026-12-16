@@ -49,6 +49,10 @@ final class Prefs {
     public static final String KEY_BALL_SIZE_DP = "ball_size_dp";
     public static final String KEY_BALL_ALPHA = "ball_alpha";
     public static final String KEY_BALL_ALWAYS = "ball_always";
+    /** Master floating-ball switch (default on); off hides the ball entirely. */
+    public static final String KEY_BALL_ENABLED = "ball_enabled";
+    /** Eyes follow the finger (default on); off stops the touch-gaze stream. */
+    public static final String KEY_BALL_GAZE = "ball_gaze";
     /** User-picked ball icon file name inside filesDir/ball/, empty = neutral default. */
     public static final String KEY_BALL_ICON = "ball_icon";
     /** Settings-picked icon wins over agent uploads until restored to default. */
@@ -274,6 +278,26 @@ final class Prefs {
     public static void setBallAlwaysShow(Context ctx, boolean always) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_BALL_ALWAYS, always).apply();
+    }
+
+    public static boolean ballEnabled(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_BALL_ENABLED, true);
+    }
+
+    public static void setBallEnabled(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_BALL_ENABLED, enabled).apply();
+    }
+
+    public static boolean ballGazeEnabled(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_BALL_GAZE, true);
+    }
+
+    public static void setBallGazeEnabled(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_BALL_GAZE, enabled).apply();
     }
 
     public static String ballIconName(Context ctx) {

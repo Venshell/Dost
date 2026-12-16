@@ -266,6 +266,12 @@ public class PhoneAccessibilityService extends AccessibilityService {
         if (ax != null && ax.floatingUi != null) ax.floatingUi.reloadIcon();
     }
 
+    /** Ball on/off or gaze pref flipped in settings: apply immediately. */
+    public static void applyFloatingBallPrefs() {
+        PhoneAccessibilityService ax = instance;
+        if (ax != null && ax.floatingUi != null) ax.floatingUi.applyBallPrefs();
+    }
+
     public static void noteFloatingAction(String label) {
         PhoneAccessibilityService ax = instance;
         if (ax != null && ax.floatingUi != null) ax.floatingUi.noteAgentAction(label);

@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -150,12 +151,15 @@ fun PreferenceRow(
     value: String? = null,
     showChevron: Boolean = false,
     onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     val rowModifier = Modifier
         .fillMaxWidth()
         .heightIn(min = 56.dp)
+        .alpha(if (enabled) 1f else 0.45f)
         .then(
             when {
+                !enabled -> Modifier
                 onClick != null -> Modifier.clickable(role = Role.Button) { onClick() }
                 onCheckedChange != null && checked != null -> Modifier.clickable(role = Role.Switch) {
                     onCheckedChange(!checked)
@@ -186,7 +190,7 @@ fun PreferenceRow(
         }
         if (checked != null && onCheckedChange != null) {
             Spacer(Modifier.width(12.dp))
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
         } else if (showChevron) {
             Spacer(Modifier.width(8.dp))
             Text(

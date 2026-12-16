@@ -35,8 +35,12 @@ public final class DostHost {
         /** Approval mode: "ask" | "delegate" | "full" (see Prefs.APPROVAL_*). */
         public String approvalMode;
         public boolean paused;
+        /** Floating ball master switch; off hides the ball entirely. */
+        public boolean ballEnabled;
         /** Floating ball always shown vs active-only. */
         public boolean ballAlways;
+        /** Eyes follow the finger (touch gaze). */
+        public boolean ballGaze;
         /** Edge glow / status label / agent cursor overlay. */
         public boolean showOverlay;
         public boolean shizukuEnabled;
@@ -86,7 +90,9 @@ public final class DostHost {
         s.tier = Prefs.permissionTier(app);
         s.approvalMode = Prefs.approvalMode(app);
         s.paused = Prefs.isPaused(app);
+        s.ballEnabled = Prefs.ballEnabled(app);
         s.ballAlways = Prefs.ballAlwaysShow(app);
+        s.ballGaze = Prefs.ballGazeEnabled(app);
         s.showOverlay = Prefs.showOverlayEnabled(app);
         s.shizukuEnabled = Prefs.shizukuEnabled(app);
         s.accessibilityOn = accessibilityOn(app);
@@ -164,8 +170,19 @@ public final class DostHost {
         }
     }
 
+    public static void setBallEnabled(Context ctx, boolean enabled) {
+        Prefs.setBallEnabled(ctx.getApplicationContext(), enabled);
+        PhoneAccessibilityService.applyFloatingBallPrefs();
+    }
+
     public static void setBallAlways(Context ctx, boolean always) {
         Prefs.setBallAlwaysShow(ctx.getApplicationContext(), always);
+        PhoneAccessibilityService.applyFloatingBallPrefs();
+    }
+
+    public static void setBallGaze(Context ctx, boolean enabled) {
+        Prefs.setBallGazeEnabled(ctx.getApplicationContext(), enabled);
+        PhoneAccessibilityService.applyFloatingBallPrefs();
     }
 
     public static void setShowOverlay(Context ctx, boolean enabled) {
