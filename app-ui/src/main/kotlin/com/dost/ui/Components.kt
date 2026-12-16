@@ -334,12 +334,15 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) {
     }
 }
 
-/** MCP address for the prompt: real mcpUrl first, hostname as fallback. */
+/**
+ * MCP address for the prompt: the real mcpUrl only. The configured node
+ * name ("dost") is not a resolvable host — the live address is
+ * dost-N.<tailnet>.ts.net — so never build a link from it into a link.
+ */
 internal fun mcpAddress(state: DostUiState): String {
-    if (state.mcpUrl.isNotBlank()) return state.mcpUrl
-    val host = state.hostname.trim()
-    if (host.isBlank()) return ""
-    return if (host.startsWith("http")) host else "https://$host/mcp"
+    val url = state.mcpUrl.trim()
+    val host = url.removePrefix("https://").removePrefix("http://").substringBefore("/")
+    return if (host.contains('.')) url else ""
 }
 
 /** Pairing-link URL: MCP address origin + /pair?t=<one-time token>. */

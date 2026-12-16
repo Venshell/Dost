@@ -6,6 +6,9 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.DashPathEffect;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
@@ -1225,6 +1228,21 @@ final class FloatingUi {
         private volatile int displayH = 2376;
         private volatile String foregroundPkg = "";
         private volatile boolean previewBlocked;
+        // One driver at a time: agent drives by default (marquee border,
+        // user taps not forwarded); 接管 flips this, pauses the agent and
+        // enables forwarding; 交回 hands it back.
+        private volatile boolean userTakeover;
+        private MarqueeView marquee;
+        private TextView takeoverItem;
+        private LinearLayout menu;
+        private long lastVisibleCheckAt;
+        private String lastFrameHash = "";
+        private final Runnable pollLoop = () -> {
+            if (!shown || destroyed) return;
+            pollIfDue();
+            refreshChrome();
+            ui.postDelayed(this.pollLoop, 66);
+        };
 
         PreviewWindow(int displayId) {
             this.displayId = displayId;
@@ -1241,7 +1259,8 @@ final class FloatingUi {
                     }
                 }
                 root.setVisibility(suppressedForScreenshot ? View.INVISIBLE : View.VISIBLE);
-                pollIfDue();
+                ui.removeCallbacks(pollLoop);
+                ui.post(pollLoop);
             });
         }
 
@@ -1254,6 +1273,7 @@ final class FloatingUi {
                     }
                     shown = false;
                 }
+                ui.removeCallbacks(pollLoop);
             });
         }
 
@@ -1269,10 +1289,10 @@ final class FloatingUi {
             if (root != null) return;
             root = new FrameLayout(service);
             // Borderless rounded picture: black backing, corners clipped.
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Color.BLACK);
-            bg.setCornerRadius(dp(16));
-            root.setBackground(bg);
+            GradientDrawable backing = new GradientDrawable();
+            backing.setColor(Color.BLACK);
+            backing.setCornerRadius(dp(16));
+            root.setBackground(backing);
             root.setClipToOutline(true);
             root.setOutlineProvider(new ViewOutlineProvider() {
                 @Override
@@ -1286,10 +1306,132 @@ final class FloatingUi {
             root.addView(frame, new FrameLayout.LayoutParams(-1, -1));
             frame.setOnTouchListener(new ForwardTouch());
 
+            marquee = new MarqueeView(service);
+            marquee.setVisibility(View.GONE);
+            root.addView(marquee, new FrameLayout.LayoutParams(-1, -1));
+
+            // Top-center three dots: the only chrome on the picture.
+            TextView dots = new TextView(service);
+            dots.setText("•••");
+            dots.setTextColor(0xFFF1F3F5);
+            dots.setTextSize(14);
+            dots.setGravity(Gravity.CENTER);
+            GradientDrawable pill = new GradientDrawable();
+            pill.setColor(0x990B1220);
+            pill.setCornerRadius(dp(12));
+            dots.setBackground(pill);
+            dots.setPadding(dp(10), dp(1), dp(10), dp(3));
+            FrameLayout.LayoutParams dotsLp =
+                    new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            dotsLp.topMargin = dp(6);
+            root.addView(dots, dotsLp);
+            dots.setOnClickListener(v -> toggleMenu());
+
+            menu = new LinearLayout(service);
+            menu.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable menuBg = new GradientDrawable();
+            menuBg.setColor(0xF21C2026);
+            menuBg.setCornerRadius(dp(14));
+            menu.setBackground(menuBg);
+            menu.setPadding(dp(4), dp(4), dp(4), dp(4));
+            menu.setVisibility(View.GONE);
+            FrameLayout.LayoutParams menuLp =
+                    new FrameLayout.LayoutParams(dp(128), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            menuLp.topMargin = dp(34);
+            root.addView(menu, menuLp);
+            takeoverItem = menuItem("接管", v -> setTakeover(!userTakeover));
+            menu.addView(takeoverItem);
+            menu.addView(menuItem("最小化", v -> {
+                menu.setVisibility(View.GONE);
+                hide();
+            }));
+            menu.addView(menuItem("关闭", v -> {
+                menu.setVisibility(View.GONE);
+                hide();
+                bg.execute(() -> {
+                    try {
+                        VirtualDisplayClient client = VirtualDisplayClient.get();
+                        client.stop();
+                        client.noteDisplayStopped();
+                    } catch (Exception ignored) {
+                    }
+                });
+            }));
+
             lp = overlayParams(dp(180), dp(396));
             lp.gravity = Gravity.TOP | Gravity.START;
             lp.x = dp(16);
             lp.y = dp(120);
+        }
+
+        private TextView menuItem(String label, View.OnClickListener click) {
+            TextView item = new TextView(service);
+            item.setText(label);
+            item.setTextColor(0xFFF1F3F5);
+            item.setTextSize(15);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(dp(12), dp(10), dp(12), dp(10));
+            item.setOnClickListener(click);
+            return item;
+        }
+
+        private void toggleMenu() {
+            if (menu == null) return;
+            refreshChrome();
+            menu.setVisibility(menu.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+        }
+
+        /** 接管: user drives, agent pauses. 交回: agent resumes. */
+        private void setTakeover(boolean takeover) {
+            userTakeover = takeover;
+            if (menu != null) menu.setVisibility(View.GONE);
+            BridgeService.setPaused(service, takeover);
+            refreshChrome();
+        }
+
+        /** Marquee + menu label follow who is driving, checked on the poll loop. */
+        private void refreshChrome() {
+            if (marquee == null) return;
+            boolean agentDriving = shown && !userTakeover && !Prefs.isPaused(service)
+                    && System.currentTimeMillis() - lastAgentActionAtMs < 15_000;
+            marquee.setActive(agentDriving);
+            if (takeoverItem != null) takeoverItem.setText(userTakeover ? "交回" : "接管");
+        }
+
+        /** Running-light border while the agent drives the virtual display. */
+        private final class MarqueeView extends View {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path path = new Path();
+            private boolean active;
+            private float phase;
+
+            MarqueeView(Context ctx) {
+                super(ctx);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp(3));
+                paint.setColor(0xFF3888FF);
+            }
+
+            void setActive(boolean on) {
+                if (active == on) return;
+                active = on;
+                setVisibility(on ? View.VISIBLE : View.GONE);
+                if (on) postInvalidate();
+            }
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                if (!active) return;
+                float inset = dp(2);
+                path.reset();
+                path.addRoundRect(new RectF(inset, inset, getWidth() - inset, getHeight() - inset),
+                        dp(15), dp(15), Path.Direction.CW);
+                paint.setPathEffect(new DashPathEffect(
+                        new float[]{dp(26), dp(18)}, phase));
+                canvas.drawPath(path, paint);
+                phase -= dp(3);
+                postInvalidateDelayed(33);
+            }
         }
 
         /**
@@ -1345,7 +1487,8 @@ final class FloatingUi {
                         float moved = Math.abs(e.getX() - downX) + Math.abs(e.getY() - downY);
                         long held = System.currentTimeMillis() - downAt;
                         if (previewBlocked) return true;
-                        if (!Prefs.isPaused(service)) BridgeService.setPaused(service, true);
+                        // Agent driving: user input disabled until 接管.
+                        if (!userTakeover) return true;
                         bg.execute(() -> {
                             try {
                                 VirtualDisplayClient client = VirtualDisplayClient.get();
@@ -1377,7 +1520,7 @@ final class FloatingUi {
         void pollIfDue() {
             if (!shown || polling || destroyed) return;
             long now = System.currentTimeMillis();
-            if (now - lastPollAt < 320) return;
+            if (now - lastPollAt < 66) return;
             lastPollAt = now;
             polling = true;
             bg.execute(() -> {
@@ -1399,6 +1542,8 @@ final class FloatingUi {
                 return;
             }
             try {
+              if (System.currentTimeMillis() - lastVisibleCheckAt >= 1000) {
+                lastVisibleCheckAt = System.currentTimeMillis();
                 JSONObject visible = client.request("visible_packages", new JSONObject(), 10_000);
                 JSONArray pkgs = visible.optJSONArray("packages");
                 foregroundPkg = pkgs != null && pkgs.length() > 0 ? pkgs.optString(0) : "";
@@ -1414,17 +1559,21 @@ final class FloatingUi {
                     }
                 }
                 previewBlocked = sensitive;
-                if (sensitive) {
+              }
+                if (previewBlocked) {
                     // Sensitive app on the virtual display: blank picture.
                     ui.post(() -> frame.setImageBitmap(null));
                     return;
                 }
                 JSONObject params = new JSONObject();
-                params.put("max_width", 360);
-                params.put("quality", 60);
+                params.put("max_width", 320);
+                params.put("quality", 50);
                 JSONObject shot = client.request("screenshot", params, 10_000);
                 displayW = shot.optInt("screen_width", displayW);
                 displayH = shot.optInt("screen_height", displayH);
+                String hash = shot.optString("frame_hash", "");
+                if (!hash.isEmpty() && hash.equals(lastFrameHash)) return;
+                lastFrameHash = hash;
                 byte[] jpeg = Base64.decode(shot.optString("base64", ""), Base64.DEFAULT);
                 Bitmap bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
                 ui.post(() -> {
