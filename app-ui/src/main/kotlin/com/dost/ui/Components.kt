@@ -29,7 +29,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -40,37 +43,45 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** dost face mark: two eyes, cheek, mouth. Brand black on light, onSurface on dark. */
+/**
+ * Dost logo, exact paths from assets/logo.svg (final mark, viewBox 480x400,
+ * stroke 24): brow line tangent to the two eye circles (o + rotated d),
+ * s ear on the left, smile as the t crossbar with the dimple stroke at its
+ * left end. Ink follows onSurface so it stays black on light, light on dark.
+ * Paused only dims it; the mark itself never changes shape.
+ */
 @Composable
 fun DostFace(modifier: Modifier = Modifier, size: Dp = 96.dp, paused: Boolean = false) {
-    val ink = MaterialTheme.colorScheme.onSurface
-    val bg = MaterialTheme.colorScheme.surfaceContainerHigh
+    val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = if (paused) 0.4f else 1f)
     Canvas(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
-            .background(bg)
             .semantics { contentDescription = "Dost 标志" },
     ) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = w * 0.055f
-        // Eyes: left "o", right rotated "d" bowl.
-        if (paused) {
-            drawLine(ink, Offset(w * 0.26f, h * 0.40f), Offset(w * 0.42f, h * 0.40f), stroke, StrokeCap.Round)
-            drawLine(ink, Offset(w * 0.58f, h * 0.40f), Offset(w * 0.74f, h * 0.40f), stroke, StrokeCap.Round)
-        } else {
-            drawCircle(ink, radius = w * 0.085f, center = Offset(w * 0.34f, h * 0.40f), style = Stroke(stroke))
-            drawCircle(ink, radius = w * 0.085f, center = Offset(w * 0.66f, h * 0.40f), style = Stroke(stroke))
-            drawLine(ink, Offset(w * 0.745f, h * 0.28f), Offset(w * 0.745f, h * 0.52f), stroke, StrokeCap.Round)
+        // Fit the 480x400 viewBox into the square, centered.
+        val k = this.size.width / 480f
+        val oy = (this.size.height - 400f * k) / 2f
+        fun p(x: Float, y: Float) = Offset(x * k, oy + y * k)
+        val style = Stroke(width = 24f * k, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun path(block: Path.() -> Unit) = drawPath(Path().apply(block), ink, style = style)
+        path { moveTo(p(130f, 104f).x, p(130f, 104f).y); lineTo(p(394f, 104f).x, p(394f, 104f).y) }
+        drawCircle(ink, radius = 46f * k, center = p(194f, 150f), style = style)
+        drawCircle(ink, radius = 46f * k, center = p(326f, 150f), style = style)
+        path {
+            moveTo(p(108f, 142f).x, p(108f, 142f).y)
+            cubicTo(p(78f, 142f).x, p(78f, 142f).y, p(74f, 172f).x, p(74f, 172f).y, p(98f, 184f).x, p(98f, 184f).y)
+            cubicTo(p(118f, 194f).x, p(118f, 194f).y, p(114f, 224f).x, p(114f, 224f).y, p(84f, 226f).x, p(84f, 226f).y)
         }
-        // Cheek "s" hint and mouth "t" crossbar smile.
-        drawArc(
-            color = ink, startAngle = 20f, sweepAngle = 140f, useCenter = false,
-            topLeft = Offset(w * 0.34f, h * 0.46f),
-            size = androidx.compose.ui.geometry.Size(w * 0.32f, h * 0.30f),
-            style = Stroke(stroke, cap = StrokeCap.Round),
-        )
+        path {
+            moveTo(p(164f, 256f).x, p(164f, 256f).y)
+            cubicTo(p(204f, 292f).x, p(204f, 292f).y, p(316f, 292f).x, p(316f, 292f).y, p(356f, 256f).x, p(356f, 256f).y)
+        }
+        withTransform({ rotate(15f, p(160f, 256f)) }) {
+            path {
+                moveTo(p(164f, 241f).x, p(164f, 241f).y)
+                cubicTo(p(156f, 253f).x, p(156f, 253f).y, p(156f, 261f).x, p(156f, 261f).y, p(162f, 271f).x, p(162f, 271f).y)
+            }
+        }
     }
 }
 

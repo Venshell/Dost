@@ -164,9 +164,13 @@ fun SettingsScreen(
 
         SectionTitle("关于")
         PreferenceGroup {
+            Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                DostFace(size = 72.dp)
+            }
+            PreferenceDivider()
             PreferenceRow(
                 title = "版本",
-                value = state.versionName.ifBlank { "0.1.0-m3" },
+                value = state.versionName.ifBlank { "0.1.0-m3.1" },
             )
             PreferenceDivider()
             PreferenceRow(

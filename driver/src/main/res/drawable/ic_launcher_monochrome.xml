@@ -1,23 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Dost face from assets/logo.svg (final mark), black on light background. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Antennae -->
     <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="4.2"
+        android:strokeColor="#000000"
+        android:strokeWidth="5.02"
         android:strokeLineCap="round"
-        android:pathData="M40.5,31.5 L45.5,40 M67.5,31.5 L62.5,40" />
-    <!-- Android dome head with circular eye cutouts (evenOdd) -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M28,57.5 A26,22.5 0 0 1 80,57.5 L80,59 Q80,60.5 78.5,60.5 L29.5,60.5 Q28,60.5 28,59 Z M43,48.5 A3.2,3.2 0 1 0 43,54.9 A3.2,3.2 0 1 0 43,48.5 Z M65,48.5 A3.2,3.2 0 1 0 65,54.9 A3.2,3.2 0 1 0 65,48.5 Z" />
-    <!-- Server deck pill bar with LED + 2 vent cutouts (evenOdd) -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="M34.5,65.5 L73.5,65.5 A6.5,6.5 0 0 1 73.5,78.5 L34.5,78.5 A6.5,6.5 0 0 1 34.5,65.5 Z M36,69.5 A2.5,2.5 0 1 0 36,74.5 A2.5,2.5 0 1 0 36,69.5 Z M59,69.2 L72,69.2 A1,1 0 0 1 72,71.2 L59,71.2 A1,1 0 0 1 59,69.2 Z M59,72.8 L72,72.8 A1,1 0 0 1 72,74.8 L59,74.8 A1,1 0 0 1 59,72.8 Z" />
+        android:strokeLineJoin="round"
+        android:pathData="M32.23,34.33 L87.49,34.33 M36,43.95 A9.63,9.63 0 1,0 55.26,43.95 A9.63,9.63 0 1,0 36,43.95 M63.63,43.95 A9.63,9.63 0 1,0 82.88,43.95 A9.63,9.63 0 1,0 63.63,43.95 M27.63,42.28 C21.35,42.28 20.51,48.56 25.53,51.07 M25.53,51.07 C29.72,53.16 28.88,59.44 22.6,59.86 M39.35,66.14 C47.72,73.67 71.16,73.67 79.53,66.14 M40.13,63.32 C37.87,65.32 37.43,66.93 38.1,69.28" />
 </vector>

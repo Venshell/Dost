@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dost face from assets/logo.svg (final mark), black on light background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:strokeColor="#000000"
+        android:strokeWidth="5.02"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M32.23,34.33 L87.49,34.33 M36,43.95 A9.63,9.63 0 1,0 55.26,43.95 A9.63,9.63 0 1,0 36,43.95 M63.63,43.95 A9.63,9.63 0 1,0 82.88,43.95 A9.63,9.63 0 1,0 63.63,43.95 M27.63,42.28 C21.35,42.28 20.51,48.56 25.53,51.07 M25.53,51.07 C29.72,53.16 28.88,59.44 22.6,59.86 M39.35,66.14 C47.72,73.67 71.16,73.67 79.53,66.14 M40.13,63.32 C37.87,65.32 37.43,66.93 38.1,69.28" />
+</vector>

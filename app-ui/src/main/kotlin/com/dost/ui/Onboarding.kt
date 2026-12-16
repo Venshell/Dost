@@ -87,7 +87,7 @@ fun OnboardingFlow(state: DostUiState, callbacks: DostCallbacks) {
         )
         Box(Modifier.weight(1f)) {
             when (step) {
-                0 -> WelcomeStep(onStart = { go(1) }, onHow = { go(1) })
+                0 -> WelcomeStep(onStart = { go(1) })
                 1 -> PrincipleStep(onNext = { go(2) })
                 2 -> TierStep(state, callbacks, onNext = { go(3) })
                 3 -> GrantStep(state, callbacks, onNext = { go(4) })
@@ -129,7 +129,7 @@ private fun StepScaffold(
 }
 
 @Composable
-private fun WelcomeStep(onStart: () -> Unit, onHow: () -> Unit) {
+private fun WelcomeStep(onStart: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.weight(1f).fillMaxWidth(),
@@ -152,9 +152,6 @@ private fun WelcomeStep(onStart: () -> Unit, onHow: () -> Unit) {
             )
         }
         PrimaryButton("开始设置", onStart)
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            SecondaryTextButton("先看看它如何工作", onHow)
-        }
         Spacer(Modifier.height(16.dp))
     }
 }
