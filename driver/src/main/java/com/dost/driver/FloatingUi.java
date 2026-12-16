@@ -6,8 +6,8 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.DashPathEffect;
 import android.graphics.Path;
+import android.graphics.PathMeasure;
 import android.graphics.RectF;
 import android.graphics.Outline;
 import android.graphics.Paint;
@@ -1398,39 +1398,108 @@ final class FloatingUi {
             if (takeoverItem != null) takeoverItem.setText(userTakeover ? "交回" : "接管");
         }
 
-        /** Running-light border while the agent drives the virtual display. */
+        /**
+         * Pod-form marquee while the agent drives the virtual display: edge
+         * glow (halo strokes falling off inward + core line on the outline)
+         * with a brighter segment travelling clockwise at even arc-length
+         * speed, and a status pill "<agent> 正在操控" at the bottom. The
+         * name is the paired client's, never hardcoded.
+         */
         private final class MarqueeView extends View {
-            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private final Path path = new Path();
+            private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint labelFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint labelDot = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint labelPaint =
+                    new android.graphics.Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path outline = new Path();
+            private final Path segment = new Path();
+            private final PathMeasure measure = new PathMeasure();
             private boolean active;
-            private float phase;
+            private long startedAt;
 
             MarqueeView(Context ctx) {
                 super(ctx);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(dp(3));
-                paint.setColor(0xFF3888FF);
+                stroke.setStyle(Paint.Style.STROKE);
+                stroke.setStrokeCap(Paint.Cap.ROUND);
+                labelFill.setStyle(Paint.Style.FILL);
+                labelFill.setColor(0xE60B1220);
+                labelDot.setStyle(Paint.Style.FILL);
+                labelDot.setColor(0xFF5AB0FF);
+                labelPaint.setColor(0xFFF3F7FF);
+                labelPaint.setTextSize(dp(11));
+                labelPaint.setTypeface(android.graphics.Typeface.create(
+                        "sans-serif-medium", android.graphics.Typeface.NORMAL));
             }
 
             void setActive(boolean on) {
                 if (active == on) return;
                 active = on;
                 setVisibility(on ? View.VISIBLE : View.GONE);
-                if (on) postInvalidate();
+                if (on) {
+                    startedAt = System.currentTimeMillis();
+                    postInvalidate();
+                }
             }
 
             @Override
             protected void onDraw(Canvas canvas) {
                 if (!active) return;
+                float w = getWidth(), h = getHeight();
                 float inset = dp(2);
-                path.reset();
-                path.addRoundRect(new RectF(inset, inset, getWidth() - inset, getHeight() - inset),
+                outline.reset();
+                outline.addRoundRect(new RectF(inset, inset, w - inset, h - inset),
                         dp(15), dp(15), Path.Direction.CW);
-                paint.setPathEffect(new DashPathEffect(
-                        new float[]{dp(26), dp(18)}, phase));
-                canvas.drawPath(path, paint);
-                phase -= dp(3);
-                postInvalidateDelayed(33);
+                // Halo falling off inward, then the core line (Pod values).
+                float[][] halo = {{18f, 0.09f}, {10f, 0.11f}, {5f, 0.12f}};
+                for (float[] layer : halo) {
+                    stroke.setStrokeWidth(dpf(layer[0]));
+                    stroke.setColor(0xFF1F6FEB);
+                    stroke.setAlpha((int) (255 * layer[1]));
+                    canvas.drawPath(outline, stroke);
+                }
+                stroke.setStrokeWidth(dpf(2.75f));
+                stroke.setColor(0xFF3888FF);
+                stroke.setAlpha((int) (255 * 0.55f));
+                canvas.drawPath(outline, stroke);
+                // Travelling highlight: 15% of perimeter, one lap per 3.2s.
+                measure.setPath(outline, false);
+                float len = measure.getLength();
+                float span = len * 0.15f;
+                float head = ((System.currentTimeMillis() - startedAt) % 3200L) / 3200f * len;
+                segment.reset();
+                if (head - span >= 0) {
+                    measure.getSegment(head - span, head, segment, true);
+                } else {
+                    measure.getSegment(len + head - span, len, segment, true);
+                    measure.getSegment(0, head, segment, false);
+                }
+                stroke.setStrokeWidth(dp(10));
+                stroke.setColor(0xFF2E90FF);
+                stroke.setAlpha((int) (255 * 0.35f));
+                canvas.drawPath(segment, stroke);
+                stroke.setStrokeWidth(dpf(2.75f));
+                stroke.setColor(0xFF80C7FF);
+                stroke.setAlpha((int) (255 * 0.90f));
+                canvas.drawPath(segment, stroke);
+                drawLabel(canvas, w, h);
+                postInvalidateDelayed(16);
+            }
+
+            private void drawLabel(Canvas canvas, float w, float h) {
+                String name = GuardWiring.lastAgentName();
+                if (name == null || name.isEmpty()) name = "Agent";
+                String text = service.getString(R.string.overlay_controlling, name);
+                float textW = labelPaint.measureText(text);
+                float pillW = Math.min(w - dp(16), dp(12) + dp(6) + dp(6) + textW + dp(12));
+                float pillH = dp(26);
+                float left = (w - pillW) / 2f;
+                float bottom = h - dp(10);
+                canvas.drawRoundRect(new RectF(left, bottom - pillH, left + pillW, bottom),
+                        pillH / 2f, pillH / 2f, labelFill);
+                canvas.drawCircle(left + dp(12) + dp(3), bottom - pillH / 2f, dp(3), labelDot);
+                android.graphics.Paint.FontMetrics fm = labelPaint.getFontMetrics();
+                float baseline = bottom - pillH / 2f - (fm.ascent + fm.descent) / 2f;
+                canvas.drawText(text, left + dp(12) + dp(6) + dp(6), baseline, labelPaint);
             }
         }
 
@@ -1566,8 +1635,14 @@ final class FloatingUi {
                     return;
                 }
                 JSONObject params = new JSONObject();
-                params.put("max_width", 320);
-                params.put("quality", 50);
+                // Frame at the window's physical pixel width (180dp), not
+                // below it: 320px upscaled into ~500px was the blur. MAA
+                // avoids this entirely with SurfaceControl mirror straight
+                // into the preview surface (vsync, native res, no JPEG);
+                // until the probe gains a binder/fd channel for that
+                // (v0.2), polling at native width + q65 is the ceiling.
+                params.put("max_width", Math.max(540, dp(180)));
+                params.put("quality", 65);
                 JSONObject shot = client.request("screenshot", params, 10_000);
                 displayW = shot.optInt("screen_width", displayW);
                 displayH = shot.optInt("screen_height", displayH);
@@ -1849,5 +1924,9 @@ final class FloatingUi {
 
     private int dp(int v) {
         return Math.round(v * service.getResources().getDisplayMetrics().density);
+    }
+
+    private float dpf(float v) {
+        return v * service.getResources().getDisplayMetrics().density;
     }
 }
