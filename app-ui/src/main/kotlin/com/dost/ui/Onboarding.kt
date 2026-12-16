@@ -394,10 +394,15 @@ private fun PairingStep(state: DostUiState, callbacks: DostCallbacks, onNext: ()
         )
         GrantRow(
             title = "Tailscale 登录",
-            granted = state.funnelReady,
-            warn = state.serviceRunning && !state.funnelReady && state.authUrl.isBlank(),
-            actionText = "去登录",
-            onAction = { if (state.authUrl.isNotBlank()) callbacks.onOpenTailscaleLogin(state.authUrl) },
+            granted = state.tsLoggedIn,
+            warn = state.serviceRunning && !state.tsLoggedIn && state.authUrl.isBlank(),
+            actionText = if (state.authUrl.isBlank()) "重试" else "去登录",
+            onAction = {
+                // No login link yet: never a silent no-op. Kick the service
+                // so tsfunnel re-emits its login state.
+                if (state.authUrl.isNotBlank()) callbacks.onOpenTailscaleLogin(state.authUrl)
+                else callbacks.onStartService()
+            },
         )
         Column(
             Modifier

@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
             shizukuGranted = snap.shizukuGranted,
             shizukuUid = snap.shizukuUid,
             authUrl = snap.authUrl ?: "",
+            tsLoggedIn = snap.tsLoggedIn,
             funnelReady = snap.funnelReady,
             mcpUrl = snap.mcpUrl ?: "",
             batteryExempt = snap.batteryExempt,
@@ -173,9 +174,11 @@ class MainActivity : ComponentActivity() {
         },
         onOpenTailscaleLogin = { url ->
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                .onFailure { toast("无法打开浏览器") }
         },
         onStartService = {
             DostHost.ensureServiceStarted(this)
+            toast("服务启动中，登录链接生成后点「去登录」")
             refresh()
         },
         onRequestBatteryExemption = {

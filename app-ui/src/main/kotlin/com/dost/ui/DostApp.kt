@@ -46,6 +46,8 @@ data class DostUiState(
     val shizukuUid: Int = -1,
     /** Tailscale login URL while waiting for auth; blank otherwise. */
     val authUrl: String = "",
+    /** Node logged in, even before Funnel is ready. */
+    val tsLoggedIn: Boolean = false,
     val funnelReady: Boolean = false,
     val mcpUrl: String = "",
     val batteryExempt: Boolean = false,

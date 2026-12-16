@@ -231,7 +231,17 @@ public class BridgeService extends Service {
             } else {
                 if (funnelDownSinceMs == 0L) funnelDownSinceMs = now;
                 boolean tsDead = !supervisor.isTsAlive();
-                boolean stale = now - funnelDownSinceMs > 20_000L;
+                // Never restart tsfunnel while it waits for the user to log
+                // in or for a certificate: each relaunch clears authUrl and
+                // rotates the login link, so the button dies and a login
+                // completed in the browser never lands. A funnel that was
+                // up (mcpUrl known) gets the fast 20s stale restart; a node
+                // that has never been ready gets a long grace period.
+                boolean awaitingLogin = !st.authUrl.isEmpty()
+                        || "NeedsLogin".equals(st.tsBackendState);
+                long staleAfterMs = st.mcpUrl.isEmpty() ? 180_000L : 20_000L;
+                boolean stale = !awaitingLogin && !st.certProvisioning
+                        && now - funnelDownSinceMs > staleAfterMs;
                 if ((tsDead || stale) && now - lastFunnelRestartMs
                         >= funnelRestartBackoffSec * 1000L) {
                     Log.w(TAG, "health: funnel down (tsAlive=" + supervisor.isTsAlive()

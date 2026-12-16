@@ -68,6 +68,8 @@ public final class DostHost {
         public int shizukuUid = -1;
         /** Tailscale login URL while the node waits for auth; empty otherwise. */
         public String authUrl;
+        /** Node logged in (backend Running), even before Funnel is ready. */
+        public boolean tsLoggedIn;
         public boolean funnelReady;
         public String mcpUrl;
         /** Battery-optimization whitelist granted. */
@@ -76,6 +78,10 @@ public final class DostHost {
 
     public static Snapshot snapshot(Context ctx) {
         Context app = ctx.getApplicationContext();
+        // Keep BridgeState's Tailscale health fresh while the shell is on
+        // screen: login completion must show up without waiting for the
+        // service's 5-minute sync. Throttled inside pollControl.
+        if (BridgeState.get().serviceRunning) ControlClient.pollControl(app);
         Snapshot s = new Snapshot();
         s.tier = Prefs.permissionTier(app);
         s.approvalMode = Prefs.approvalMode(app);
@@ -95,6 +101,8 @@ public final class DostHost {
         BridgeState bs = BridgeState.get();
         s.serviceRunning = bs.serviceRunning;
         s.authUrl = bs.authUrl;
+        s.tsLoggedIn = bs.funnelReady
+                || ("Running".equals(bs.tsBackendState) && bs.tsOnline && !bs.tsKeyExpired);
         s.funnelReady = bs.funnelReady;
         s.mcpUrl = bs.mcpUrl;
         s.overlayGranted = Settings.canDrawOverlays(app);

@@ -30,8 +30,17 @@ final class ControlClient {
         webhookLastAt = -1;
     }
 
-    /** Refreshes {@link BridgeState#clientCount} in the background; at most one refresh waits at a time. */
+    private static volatile long lastPollMs = 0L;
+
+    /**
+     * Refreshes {@link BridgeState} from tsfunnel in the background; at most
+     * one refresh waits at a time and polls are throttled, so a UI refreshing
+     * every second can call this freely.
+     */
     public static void pollControl(Context ctx) {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastPollMs < 2_000L) return;
+        lastPollMs = now;
         Context app = ctx.getApplicationContext();
         if (!controlSyncQueued.compareAndSet(false, true)) return;
         controlPool.execute(() -> {
@@ -100,9 +109,17 @@ final class ControlClient {
                     if (!runtimeAuthUrl.isEmpty()) {
                         bs.authUrl = runtimeAuthUrl;
                         bs.funnelReady = false;
-                    } else if (bs.tsOnline && !bs.tsKeyExpired && "Running".equals(bs.tsBackendState)
-                            && !bs.mcpUrl.isEmpty()) {
+                    } else if (bs.tsOnline && !bs.tsKeyExpired
+                            && "Running".equals(bs.tsBackendState)) {
+                        // Logged in: the login link is spent even if the
+                        // MCP_URL/READY events have not landed yet, and a
+                        // known mcpUrl means the funnel is serving again
+                        // even if the READY event was missed.
                         bs.authUrl = "";
+                        if (!bs.mcpUrl.isEmpty() && !bs.certProvisioning
+                                && bs.setupError.isEmpty()) {
+                            bs.funnelReady = true;
+                        }
                     }
                 });
             }
