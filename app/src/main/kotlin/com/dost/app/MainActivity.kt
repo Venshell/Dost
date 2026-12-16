@@ -1,9 +1,11 @@
 package com.dost.app
 
-import android.app.ActivityManager
-import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -39,13 +41,17 @@ class MainActivity : ComponentActivity() {
             if (uri != null) {
                 getSharedPreferences(UI_PREFS, MODE_PRIVATE)
                     .edit().putString(KEY_BALL_IMAGE, uri.toString()).apply()
-                toast("已保存所选图片，形象接入后将优先使用它。")
+                toast("已保存")
             }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // BridgeService hosts tsfunnel (Tailscale login + Funnel); without
+        // this the node never comes up after an overlay install.
+        DostHost.ensureServiceStarted(this)
+        requestNotificationPermissionIfNeeded()
         refresh()
         setContent {
             LaunchedEffect(Unit) {
@@ -68,7 +74,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        DostHost.ensureServiceStarted(this)
         refresh()
+    }
+
+    /** The foreground-service notification needs this on API 33+. */
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
     }
 
     private fun refresh() {
@@ -89,6 +106,15 @@ class MainActivity : ComponentActivity() {
             pairingCode = snap.pairingCode ?: "",
             hostname = snap.hostname ?: "",
             virtualRunning = snap.virtualRunning,
+            serviceRunning = snap.serviceRunning,
+            overlayGranted = snap.overlayGranted,
+            shizukuBinderAlive = snap.shizukuBinderAlive,
+            shizukuGranted = snap.shizukuGranted,
+            shizukuUid = snap.shizukuUid,
+            authUrl = snap.authUrl ?: "",
+            funnelReady = snap.funnelReady,
+            mcpUrl = snap.mcpUrl ?: "",
+            batteryExempt = snap.batteryExempt,
             onboardingStep = prefs.getInt(KEY_ONBOARDING_STEP, 0),
             sensitiveModes = runCatching { DostHost.sensitiveModes(this) }.getOrDefault(emptyMap()),
             installedApps = installedApps,
@@ -109,7 +135,6 @@ class MainActivity : ComponentActivity() {
         onSetupCompleted = { DostHost.setSetupCompleted(this, it); refresh() },
         onEmergencyStop = {
             DostHost.emergencyStop(this)
-            toast("已紧急停止：虚拟屏与待授权请求已清除。")
             refresh()
         },
         onSensitiveModeChange = { pkg, mode ->
@@ -131,14 +156,48 @@ class MainActivity : ComponentActivity() {
             if (launch != null) {
                 startActivity(launch)
             } else {
-                toast("未找到 Shizuku 应用，请先从官方渠道安装并启动服务。")
+                toast("未找到 Shizuku")
             }
         },
+        onOpenOverlaySettings = {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+        },
+        onRequestShizukuPermission = {
+            DostHost.requestShizukuPermission()
+            refresh()
+        },
+        onOpenTailscaleLogin = { url ->
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        },
+        onStartService = {
+            DostHost.ensureServiceStarted(this)
+            refresh()
+        },
+        onRequestBatteryExemption = {
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+            }.onFailure {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            }
+        },
+        onOpenBackgroundSettings = { openBackgroundSettings() },
         onPickBallImage = { pickBallImage.launch("image/*") },
         onOpenDefaultAssistantSettings = {
             val intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
             runCatching { startActivity(intent) }
-                .onFailure { toast("无法打开默认应用设置，请在系统设置中手动设置。") }
+                .onFailure { toast("无法打开设置") }
         },
         onTestConnection = { testConnection() },
         onOpenLegacyUi = {
@@ -153,44 +212,67 @@ class MainActivity : ComponentActivity() {
      */
     private fun testConnection(): String {
         val snap = runCatching { DostHost.snapshot(this) }.getOrNull()
-            ?: return "测试失败：无法读取本地状态。请重启 Dost 后重试。"
-        val serviceRunning = isBridgeServiceRunning()
+            ?: return "无法读取本地状态"
         val lines = mutableListOf<String>()
-        lines += if (serviceRunning) {
-            "本地服务：运行中。"
-        } else {
-            "本地服务：未运行。打开旧版界面启动服务，或重启 Dost。"
-        }
+        lines += if (snap.serviceRunning) "本地服务：运行中" else "本地服务：启动中…"
         lines += if (!snap.pairingCode.isNullOrBlank()) {
-            "配对码：已生成（${snap.pairingCode}）。"
+            "配对码：${snap.pairingCode}"
         } else {
-            "配对码：尚未生成，agent 暂时无法配对。"
+            "配对码：未生成"
         }
         val hostname = snap.hostname.orEmpty()
-        if (hostname.isBlank()) {
-            lines += "连接地址：尚未配置，只能等待本地配对。"
-        } else {
+        if (hostname.isNotBlank()) {
             val resolved = runCatching {
                 InetAddress.getByName(hostname).hostAddress
             }.getOrNull()
-            lines += if (resolved != null) {
-                "连接地址：$hostname 可解析（$resolved）。"
-            } else {
-                "连接地址：$hostname 当前无法解析，检查网络或隧道服务后重试。"
-            }
+            lines += if (resolved != null) "$hostname 可解析" else "$hostname 无法解析"
         }
-        lines += if (snap.virtualRunning) "虚拟屏：运行中。" else "虚拟屏：未运行（agent 开始任务时自动创建）。"
+        lines += if (snap.virtualRunning) "虚拟屏：运行中" else "虚拟屏：未运行"
         return lines.joinToString("\n")
     }
 
-    @Suppress("DEPRECATION")
-    private fun isBridgeServiceRunning(): Boolean {
-        val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        return runCatching {
-            manager.getRunningServices(Int.MAX_VALUE).any {
-                it.service.className == BRIDGE_SERVICE_CLASS && it.service.packageName == packageName
-            }
-        }.getOrDefault(false)
+    /** Vendor autostart/background pages first (ColorOS, MIUI, EMUI…), app details as fallback. */
+    private fun openBackgroundSettings() {
+        val candidates = listOf(
+            // ColorOS / OxygenOS autostart & background management
+            Intent().setClassName(
+                "com.coloros.safecenter",
+                "com.coloros.safecenter.startupapp.StartupAppListActivity",
+            ),
+            Intent().setClassName(
+                "com.coloros.safecenter",
+                "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            ),
+            Intent().setClassName(
+                "com.oplus.safecenter",
+                "com.oplus.safecenter.startupapp.StartupAppListActivity",
+            ),
+            // MIUI autostart
+            Intent().setClassName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            ),
+            // EMUI / MagicOS startup management
+            Intent().setClassName(
+                "com.huawei.systemmanager",
+                "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            ),
+            Intent().setClassName(
+                "com.hihonor.systemmanager",
+                "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            ),
+        )
+        for (intent in candidates) {
+            if (runCatching { startActivity(intent) }.isSuccess) return
+        }
+        runCatching {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+        }
     }
 
     private fun toast(message: String) {
@@ -202,6 +284,5 @@ class MainActivity : ComponentActivity() {
         const val KEY_ONBOARDING_STEP = "onboarding_step"
         const val KEY_BALL_IMAGE = "ball_image_uri"
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
-        const val BRIDGE_SERVICE_CLASS = "com.dost.driver.BridgeService"
     }
 }

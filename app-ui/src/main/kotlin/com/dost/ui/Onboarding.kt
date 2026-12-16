@@ -91,7 +91,7 @@ fun OnboardingFlow(state: DostUiState, callbacks: DostCallbacks) {
                 1 -> PrincipleStep(onNext = { go(2) })
                 2 -> TierStep(state, callbacks, onNext = { go(3) })
                 3 -> GrantStep(state, callbacks, onNext = { go(4) })
-                4 -> PairingStep(state, onNext = { go(5) })
+                4 -> PairingStep(state, callbacks, onNext = { go(5) })
                 5 -> ApprovalStep(state, callbacks, onNext = { go(6) })
                 6 -> BallImageStep(callbacks, onNext = { go(7) })
                 7 -> EntryStep(state, callbacks, onNext = { go(8) })
@@ -143,13 +143,6 @@ private fun WelcomeStep(onStart: () -> Unit) {
                 style = MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "agent 在另一个屏幕上干活，你的屏幕不受影响。",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
         }
         PrimaryButton("开始设置", onStart)
         Spacer(Modifier.height(16.dp))
@@ -167,9 +160,9 @@ private fun PrincipleStep(onNext: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         BulletList(
             listOf(
-                "隔离：你的屏幕不被碰，agent 在独立的虚拟屏上操作。",
-                "监督：悬浮球与预览小窗随时能看它在做什么。",
-                "叫停：三击悬浮球，或双击音量键，立即停止。",
+                "隔离：独立虚拟屏",
+                "监督：悬浮球与预览小窗",
+                "叫停：三击悬浮球，或双击音量键",
             ),
         )
     }
@@ -217,13 +210,12 @@ private fun TierStep(state: DostUiState, callbacks: DostCallbacks, onNext: () ->
         onPrimary = onNext,
         primaryEnabled = selected != null,
     ) {
-        BodyText("功能按最低够用级别运行，低级不会偷走高级通道；随时可降级。")
         SelectCard(
             title = "一级 · 无障碍",
             selected = selected == 1,
             onClick = { selected = 1; callbacks.onTierChange(1) },
         ) {
-            BulletList(listOf("看屏幕、点按、输入", "零额外权限，风险最低", "适合先试用"))
+            BulletList(listOf("看屏幕、点按、输入", "零额外权限"))
         }
         SelectCard(
             title = "二级 · Shizuku",
@@ -231,7 +223,7 @@ private fun TierStep(state: DostUiState, callbacks: DostCallbacks, onNext: () ->
             badge = "推荐",
             onClick = { selected = 2; callbacks.onTierChange(2) },
         ) {
-            BulletList(listOf("ADB 级能力与虚拟屏", "悬浮窗增强，监督更完整", "适合大多数人"))
+            BulletList(listOf("ADB 级能力与虚拟屏", "悬浮窗增强"))
         }
         SelectCard(
             title = "三级 · Root",
@@ -239,97 +231,133 @@ private fun TierStep(state: DostUiState, callbacks: DostCallbacks, onNext: () ->
             danger = true,
             onClick = { selected = 3; callbacks.onTierChange(3) },
         ) {
-            BulletList(listOf("最高权限，镜像推流、跨屏搬运", "风险最高", "适合已 root 的极客"))
-        }
-        if (selected == null) {
-            BodyText("请选择一级后继续。推荐二级，但不会替你预选。")
+            BulletList(listOf("镜像推流、跨屏搬运", "风险最高"))
         }
     }
 }
 
 @Composable
 private fun GrantStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -> Unit) {
-    when (state.tier) {
-        2 -> {
-            StepScaffold(
-                title = "启动 Shizuku 并授权",
-                primaryText = "继续",
-                onPrimary = onNext,
-                primaryEnabled = state.shizukuEnabled,
-                secondary = {
-                    SecondaryTextButton("降级回一级继续", onClick = { callbacks.onTierChange(1) })
-                },
-            ) {
-                if (state.shizukuEnabled) {
-                    StatusLine(ok = true, text = "Shizuku 已授权，可以继续。")
+    // Real grant checklist, gated: Continue stays disabled until every
+    // permission the chosen tier needs is detected granted. State refreshes
+    // every second in the host, so returning from system settings ticks
+    // rows automatically.
+    val tierOk = when (state.tier) {
+        3 -> state.shizukuGranted && state.shizukuUid == 0
+        2 -> state.shizukuGranted
+        else -> true
+    }
+    // Battery whitelist gates every tier (vendor reclaim kills the FGS
+    // otherwise); autostart/background-popup have no reliable detection
+    // API, so those rows are guided but optional.
+    val allOk = state.accessibilityOn && state.notificationState > 0 &&
+        state.overlayGranted && state.batteryExempt && tierOk
+    StepScaffold(
+        title = "授予权限",
+        primaryText = "继续",
+        onPrimary = onNext,
+        primaryEnabled = allOk,
+        secondary = if (state.tier > 1) {
+            { SecondaryTextButton("降级回一级", onClick = { callbacks.onTierChange(1) }) }
+        } else null,
+    ) {
+        GrantRow(
+            title = "无障碍服务",
+            granted = state.accessibilityOn,
+            actionText = "去开启",
+            onAction = callbacks.onOpenAccessibilitySettings,
+        )
+        GrantRow(
+            title = "通知访问",
+            granted = state.notificationState > 0,
+            warn = state.notificationState == 1,
+            actionText = if (state.notificationState == 1) "去修复" else "去开启",
+            onAction = callbacks.onOpenNotificationSettings,
+        )
+        GrantRow(
+            title = "悬浮窗",
+            granted = state.overlayGranted,
+            actionText = "去开启",
+            onAction = callbacks.onOpenOverlaySettings,
+        )
+        GrantRow(
+            title = "电池优化白名单",
+            granted = state.batteryExempt,
+            actionText = "去开启",
+            onAction = callbacks.onRequestBatteryExemption,
+        )
+        GrantRow(
+            title = "自启动 / 后台运行",
+            granted = false,
+            optional = true,
+            actionText = "去设置",
+            onAction = callbacks.onOpenBackgroundSettings,
+        )
+        GrantRow(
+            title = "后台弹出界面",
+            granted = false,
+            optional = true,
+            actionText = "去设置",
+            onAction = callbacks.onOpenBackgroundSettings,
+        )
+        if (state.tier >= 2) {
+            GrantRow(
+                title = if (state.tier == 3) "Root（Shizuku uid 0）" else "Shizuku",
+                granted = tierOk,
+                actionText = if (state.shizukuBinderAlive) "请求授权" else "打开 Shizuku",
+                onAction = if (state.shizukuBinderAlive) {
+                    callbacks.onRequestShizukuPermission
                 } else {
-                    StatusLine(ok = false, text = "还没有检测到 Shizuku 授权。")
-                    BodyText(
-                        "先打开 Shizuku 应用并启动服务（无线调试或电脑 ADB），" +
-                            "再回到 Dost。若未安装，请先从官方渠道安装 Shizuku。" +
-                            "被拒绝时可以重试，或降级回一级继续。",
-                    )
-                    OutlinedButton(
-                        onClick = callbacks.onOpenShizuku,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(percent = 50),
-                    ) { Text("打开 Shizuku 应用") }
-                }
-            }
-        }
-        3 -> {
-            StepScaffold(
-                title = "授予 Root 权限",
-                primaryText = "继续",
-                onPrimary = onNext,
-                secondary = {
-                    SecondaryTextButton("降级回一级继续", onClick = { callbacks.onTierChange(1) })
+                    callbacks.onOpenShizuku
                 },
-            ) {
-                BodyText(
-                    "Root 授权由你的 root 管理器弹窗确认。点下方按钮打开旧版界面完成探针授权，" +
-                        "被拒绝时可以重试，或降级回一级继续。",
-                )
-                OutlinedButton(
-                    onClick = callbacks.onOpenLegacyUi,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    shape = RoundedCornerShape(percent = 50),
-                ) { Text("打开旧版界面授权") }
-            }
-        }
-        else -> {
-            // Returning from system settings auto-detects and advances once.
-            var wasOff by rememberSaveable { mutableStateOf(!state.accessibilityOn) }
-            LaunchedEffect(state.accessibilityOn) {
-                if (state.accessibilityOn && wasOff) {
-                    wasOff = false
-                    onNext()
-                }
-            }
-            StepScaffold(
-                title = "开启无障碍服务",
-                primaryText = "继续",
-                onPrimary = onNext,
-                primaryEnabled = state.accessibilityOn,
-            ) {
-                if (state.accessibilityOn) {
-                    StatusLine(ok = true, text = "无障碍服务已开启，可以继续。")
-                } else {
-                    StatusLine(ok = false, text = "无障碍服务尚未开启。")
-                    BodyText(
-                        "在系统设置中找到「Dost」无障碍服务并开启。" +
-                            "开启后回到 Dost 会自动检测并前进，不需要回来点确认。",
-                    )
-                    OutlinedButton(
-                        onClick = callbacks.onOpenAccessibilitySettings,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(percent = 50),
-                    ) { Text("去系统设置开启") }
-                }
-            }
+            )
         }
     }
 }
+
+@Composable
+private fun GrantRow(
+    title: String,
+    granted: Boolean,
+    actionText: String,
+    onAction: () -> Unit,
+    warn: Boolean = false,
+    optional: Boolean = false,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StatusDot(
+            when {
+                granted && warn -> DostBrand.Amber
+                granted -> DostBrand.Healthy
+                optional -> MaterialTheme.colorScheme.outline
+                else -> MaterialTheme.colorScheme.error
+            },
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            if (optional) "$title（可选）" else title,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
+        if (granted && !warn) {
+            Text("✓", style = MaterialTheme.typography.titleMedium, color = DostBrand.Healthy)
+        } else {
+            OutlinedButton(
+                onClick = onAction,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(percent = 50),
+            ) { Text(actionText) }
+        }
+    }
+}
+
 
 @Composable
 internal fun StatusLine(ok: Boolean, text: String, warn: Boolean = false) {
@@ -347,31 +375,30 @@ internal fun StatusLine(ok: Boolean, text: String, warn: Boolean = false) {
 }
 
 @Composable
-private fun PairingStep(state: DostUiState, onNext: () -> Unit) {
-    var method by rememberSaveable { mutableStateOf(0) }
-    val transition = rememberInfiniteTransition(label = "pairing-breath")
-    val breath by transition.animateFloat(
-        initialValue = 0.25f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
-        label = "pairing-alpha",
-    )
+private fun PairingStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -> Unit) {
+    // Real connection step: BridgeService/tsfunnel state, Tailscale login
+    // when the node asks for auth, pairing code once issued. Continue is
+    // gated on Funnel being ready; "稍后配对" is the explicit bypass.
     StepScaffold(
         title = "连接你的 agent",
         primaryText = "继续",
         onPrimary = onNext,
+        primaryEnabled = state.funnelReady,
         secondary = { SecondaryTextButton("稍后配对", onNext) },
     ) {
-        SelectCard("同一 Wi-Fi 直连", selected = method == 0, badge = "默认", onClick = { method = 0 }) {
-            BodyText("同一网络可用，默认关闭、需要鉴权，只绑定局域网。")
-        }
-        SelectCard("不在同一网络也能连", selected = method == 1, onClick = { method = 1 }) {
-            BodyText("通过隧道服务远程连接，需要对应的账号。")
-        }
-        SelectCard("用自己的服务器转发", selected = method == 2, onClick = { method = 2 }) {
-            BodyText("数据经过你自己的机器，适合自托管。")
-        }
-        Spacer(Modifier.height(8.dp))
+        GrantRow(
+            title = "本地服务",
+            granted = state.serviceRunning,
+            actionText = "启动",
+            onAction = callbacks.onStartService,
+        )
+        GrantRow(
+            title = "Tailscale 登录",
+            granted = state.funnelReady,
+            warn = state.serviceRunning && !state.funnelReady && state.authUrl.isBlank(),
+            actionText = "去登录",
+            onAction = { if (state.authUrl.isNotBlank()) callbacks.onOpenTailscaleLogin(state.authUrl) },
+        )
         Column(
             Modifier
                 .fillMaxWidth()
@@ -392,29 +419,22 @@ private fun PairingStep(state: DostUiState, onNext: () -> Unit) {
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
             )
-            if (state.hostname.isNotBlank()) {
+            val address = state.mcpUrl.ifBlank { state.hostname }
+            if (address.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    state.hostname,
+                    address,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(10.dp).alpha(breath).clip(CircleShape)
-                        .background(DostBrand.Approval),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text("正在等待连接…", style = MaterialTheme.typography.bodyMedium)
-            }
-            Spacer(Modifier.height(8.dp))
-            BodyText("连接方出现后，必须在这台手机上点按确认，不可跳过。")
+            Spacer(Modifier.height(12.dp))
+            BodyText(if (state.funnelReady) "等待 agent 连接，连接时须在本机确认" else "登录完成后自动继续")
         }
     }
 }
+
 
 @Composable
 private fun ApprovalStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -> Unit) {
@@ -430,17 +450,17 @@ private fun ApprovalStep(state: DostUiState, callbacks: DostCallbacks, onNext: (
         SelectCard(
             "严格 Strict", selected = selected == "ask",
             onClick = { selected = "ask"; callbacks.onApprovalModeChange("ask") },
-        ) { BodyText("所有写操作都先弹授权卡问你。最稳，也最常打扰。") }
+        ) { BodyText("所有写操作都先问你") }
         SelectCard(
             "均衡 Balanced", selected = selected == "delegate", badge = "默认",
             onClick = { selected = "delegate"; callbacks.onApprovalModeChange("delegate") },
-        ) { BodyText("只拦截敏感操作，日常动作直接执行。适合大多数人。") }
+        ) { BodyText("只拦截敏感操作") }
         SelectCard(
             "全自动 Autonomous", selected = selected == "full", danger = true,
             onClick = { confirmFull = true },
         ) {
             Text(
-                "全部放行，敏感操作不再逐次询问。风险最高。",
+                "全部放行，风险最高",
                 style = MaterialTheme.typography.bodyMedium,
                 color = DostBrand.Danger,
             )
@@ -508,14 +528,6 @@ private fun BallImageStep(callbacks: DostCallbacks, onNext: () -> Unit) {
         ) {
             DostFace(size = 120.dp)
         }
-        BodyText("形象优先级：你手动选的 > agent 推送的 > 应用默认表情球。")
-        BulletList(
-            listOf(
-                "agent 推送的形象会自动生效，不需要在这里选择。",
-                "手动选图后，推送不再覆盖；设置里可清除手动选择，恢复推送。",
-                "透明底图片效果最好，预览即所见。",
-            ),
-        )
     }
 }
 
@@ -530,33 +542,28 @@ private fun EntryStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -
         PreferenceGroup {
             PreferenceRow(
                 title = "悬浮球常显",
-                summary = "监督与急停入口，默认开启",
                 checked = state.ballAlways,
                 onCheckedChange = callbacks.onBallAlwaysChange,
             )
             PreferenceDivider()
             PreferenceRow(
                 title = "操控跑马灯",
-                summary = "agent 操控时屏幕边缘流光提示",
                 checked = state.showOverlay,
                 onCheckedChange = callbacks.onShowOverlayChange,
             )
             PreferenceDivider()
             PreferenceRow(
                 title = "默认助手",
-                summary = "长按电源或手势唤起，跳转系统设置",
                 showChevron = true,
                 onClick = callbacks.onOpenDefaultAssistantSettings,
             )
             PreferenceDivider()
             PreferenceRow(
                 title = "常驻通知按钮",
-                summary = "通知里停止与踢线，需要通知监听授权",
                 showChevron = true,
                 onClick = callbacks.onOpenNotificationSettings,
             )
         }
-        BodyText("快捷磁贴、Widget 与语音唤醒可在设置里补开，语音唤醒默认关闭。")
     }
 }
 
@@ -596,7 +603,7 @@ private fun CompleteStep(state: DostUiState, callbacks: DostCallbacks) {
             PreferenceDivider()
             PreferenceRow(
                 "连接",
-                summary = state.hostname.ifBlank { "尚未配置连接地址，可稍后配对" },
+                summary = state.hostname.ifBlank { "未配置" },
                 value = if (state.pairingCode.isBlank()) "未配对" else "配对码 ${groupedPairingCode(state.pairingCode)}",
             )
             PreferenceDivider()
@@ -612,8 +619,6 @@ private fun CompleteStep(state: DostUiState, callbacks: DostCallbacks) {
             ) {
                 Text(testResult!!, style = MaterialTheme.typography.bodyMedium)
             }
-        } else {
-            BodyText("测试连接会做一次真实往返检查，并显示结果与恢复路径。")
         }
     }
 }

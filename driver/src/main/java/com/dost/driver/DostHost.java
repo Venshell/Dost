@@ -58,6 +58,20 @@ public final class DostHost {
         public String hostname;
         /** Virtual display session is up (probe alive and display running). */
         public boolean virtualRunning;
+        /** BridgeService (tsfunnel/Tailscale + Funnel) alive in this process. */
+        public boolean serviceRunning;
+        /** SYSTEM_ALERT_WINDOW granted (floating ball / preview / cards). */
+        public boolean overlayGranted;
+        public boolean shizukuBinderAlive;
+        public boolean shizukuGranted;
+        /** Shizuku server uid: 0 = root mode (tier 3), 2000 = shell, -1 unknown. */
+        public int shizukuUid = -1;
+        /** Tailscale login URL while the node waits for auth; empty otherwise. */
+        public String authUrl;
+        public boolean funnelReady;
+        public String mcpUrl;
+        /** Battery-optimization whitelist granted. */
+        public boolean batteryExempt;
     }
 
     public static Snapshot snapshot(Context ctx) {
@@ -78,14 +92,46 @@ public final class DostHost {
         s.hostname = Prefs.hostname(app);
         VirtualDisplayClient vd = VirtualDisplayClient.get();
         s.virtualRunning = vd.isAlive() && vd.wasDisplayRunning();
+        BridgeState bs = BridgeState.get();
+        s.serviceRunning = bs.serviceRunning;
+        s.authUrl = bs.authUrl;
+        s.funnelReady = bs.funnelReady;
+        s.mcpUrl = bs.mcpUrl;
+        s.overlayGranted = Settings.canDrawOverlays(app);
+        s.shizukuBinderAlive = ShizukuShell.binderAlive();
+        s.shizukuGranted = ShizukuShell.permissionGranted();
+        s.shizukuUid = ShizukuShell.uid();
+        s.batteryExempt = KeepAlive.batteryExempt(app);
         return s;
+    }
+
+    /**
+     * Starts BridgeService if it is not running: tsfunnel (Tailscale login
+     * state + Funnel) lives there, so opening the app must bring it up —
+     * the legacy MainActivity did this in onCreate/onResume and the
+     * Compose shell must too, or an overlay install leaves the node
+     * offline with no way to pair. Safe to call repeatedly.
+     */
+    public static void ensureServiceStarted(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        if (!BridgeState.get().serviceRunning) BridgeService.ensureStarted(app);
+        BridgeService.refreshPowerAndDataState(app);
+        BridgeService.refreshAlertNotification(app);
+    }
+
+    /** Triggers Shizuku's own permission dialog (tier 2/3 grant). No-op when Shizuku is not running. */
+    public static void requestShizukuPermission() {
+        ShizukuShell.requestPermission();
     }
 
     // ------------------------------------------------------------- setters
 
     /** Records the tier; tier >= 2 also turns the Shizuku backend switch on (Prefs semantics). */
     public static void setTier(Context ctx, int tier) {
-        Prefs.setPermissionTier(ctx.getApplicationContext(), tier);
+        Context app = ctx.getApplicationContext();
+        Prefs.setPermissionTier(app, tier);
+        // Keep-alive strategy follows the chosen tier immediately.
+        KeepAlive.applyTierPolicy(app);
     }
 
     /** "ask" | "delegate" | "full"; unknown values read back as "ask". */

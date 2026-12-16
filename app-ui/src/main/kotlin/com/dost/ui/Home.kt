@@ -68,11 +68,11 @@ fun HomeScreen(
 
         SectionTitle("快捷入口")
         PreferenceGroup {
-            PreferenceRow("设置", summary = "权限、档位、悬浮球与连接", showChevron = true, onClick = onOpenSettings)
+            PreferenceRow("设置", showChevron = true, onClick = onOpenSettings)
             PreferenceDivider()
-            PreferenceRow("敏感 App 名单", summary = "禁止或强制授权的应用", showChevron = true, onClick = onOpenSensitive)
+            PreferenceRow("敏感 App 名单", showChevron = true, onClick = onOpenSensitive)
             PreferenceDivider()
-            PreferenceRow("活动日志", summary = "agent 做过什么", showChevron = true, onClick = onOpenActivityLog)
+            PreferenceRow("活动日志", showChevron = true, onClick = onOpenActivityLog)
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -91,10 +91,10 @@ private fun HeroCard(state: DostUiState, callbacks: DostCallbacks, hero: HeroSta
         label = "hero-color",
     )
     val (title, body) = when (hero) {
-        HeroState.NOT_CONNECTED -> "尚未连接" to "还没有配置连接地址。完成配对后，agent 才能操作这台手机。"
-        HeroState.IDLE -> "等待 agent 连接" to "连接地址已配置，agent 接入后会在虚拟屏上干活，你的屏幕不受影响。"
-        HeroState.RUNNING -> "agent 正在虚拟屏上操作" to "你的屏幕不受影响。双击悬浮球可看预览，三击立即停止。"
-        HeroState.PAUSED -> "已暂停" to "agent 的操作已被暂停。恢复后才会继续。"
+        HeroState.NOT_CONNECTED -> "尚未连接" to ""
+        HeroState.IDLE -> "等待 agent 连接" to ""
+        HeroState.RUNNING -> "agent 正在虚拟屏上操作" to "双击悬浮球看预览 · 三击停止"
+        HeroState.PAUSED -> "已暂停" to ""
     }
     Column(
         Modifier
@@ -115,8 +115,10 @@ private fun HeroCard(state: DostUiState, callbacks: DostCallbacks, hero: HeroSta
             Spacer(Modifier.width(10.dp))
             Text(title, style = MaterialTheme.typography.titleLarge)
         }
-        Spacer(Modifier.height(8.dp))
-        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (body.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(
@@ -151,7 +153,7 @@ private fun ConnectionCard(state: DostUiState, onOpenSettings: () -> Unit) {
         Text("连接", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         if (state.hostname.isBlank() && state.pairingCode.isBlank()) {
-            BodyText("尚未配对。配对后 agent 才能连上这台手机，连接时必须在手机上点按确认。")
+            BodyText("尚未配对")
             Spacer(Modifier.height(16.dp))
             PrimaryButton("去配对", onOpenSettings)
         } else {
@@ -233,12 +235,6 @@ private fun VirtualScreenCard(state: DostUiState) {
                 Badge("运行中", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
-        Spacer(Modifier.height(8.dp))
-        if (state.virtualRunning) {
-            BodyText("虚拟屏正在运行，agent 的动作只落在那块屏幕上。双击悬浮球查看预览小窗。")
-        } else {
-            BodyText("虚拟屏未运行。agent 开始任务时会自动创建，任务结束或断连后回收。")
-        }
     }
 }
 
@@ -269,8 +265,7 @@ private fun StatusRows(state: DostUiState, callbacks: DostCallbacks) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "系统可能杀掉了监听服务，通知相关功能暂时不可用。" +
-                        "去系统设置关闭再重新开启 Dost 的通知访问，可恢复连接。",
+                    "关闭再重新开启通知访问可恢复",
                     style = MaterialTheme.typography.bodySmall,
                     color = DostBrand.OnAmberContainer,
                 )
@@ -283,7 +278,7 @@ private fun StatusRows(state: DostUiState, callbacks: DostCallbacks) {
             }
             else -> PreferenceRow(
                 title = "通知监听",
-                summary = "未授权。开启后 agent 才能读取通知、常驻通知按钮才可用",
+                summary = "未授权",
                 showChevron = true,
                 onClick = callbacks.onOpenNotificationSettings,
             )
@@ -294,7 +289,7 @@ private fun StatusRows(state: DostUiState, callbacks: DostCallbacks) {
         } else {
             PreferenceRow(
                 title = "无障碍服务",
-                summary = "未开启。一级权限与读屏依赖它，点按去系统设置开启",
+                summary = "未开启",
                 showChevron = true,
                 onClick = callbacks.onOpenAccessibilitySettings,
             )
@@ -303,7 +298,7 @@ private fun StatusRows(state: DostUiState, callbacks: DostCallbacks) {
             PreferenceDivider()
             PreferenceRow(
                 title = "Shizuku",
-                summary = if (state.shizukuEnabled) "已授权" else "未授权，点按打开 Shizuku 应用启动并授权",
+                summary = if (state.shizukuEnabled) "已授权" else "未授权",
                 showChevron = !state.shizukuEnabled,
                 onClick = if (state.shizukuEnabled) null else callbacks.onOpenShizuku,
             )
@@ -327,11 +322,7 @@ fun ActivityLogScreen(onBack: () -> Unit) {
                 .padding(24.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("日志界面即将接入", style = MaterialTheme.typography.titleMedium)
-                BodyText(
-                    "活动日志的本地记录已在底座中保存，Compose 日志列表随后续里程碑接入。" +
-                        "在此之前，可在旧版界面查看记录。",
-                )
+                Text("暂无日志", style = MaterialTheme.typography.titleMedium)
             }
         }
     }

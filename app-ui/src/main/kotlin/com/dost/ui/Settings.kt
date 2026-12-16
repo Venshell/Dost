@@ -67,7 +67,6 @@ fun SettingsScreen(
         PreferenceGroup {
             PreferenceRow(
                 title = "权限级别",
-                summary = "功能按最低够用级别运行，随时可降级",
                 value = tierName(state.tier),
                 showChevron = true,
                 onClick = { tierDialog = true },
@@ -75,7 +74,6 @@ fun SettingsScreen(
             PreferenceDivider()
             PreferenceRow(
                 title = "授权档位",
-                summary = "敏感操作要不要先问你",
                 value = approvalName(state.approvalMode),
                 titleColor = if (state.approvalMode == "full") DostBrand.Danger
                 else MaterialTheme.colorScheme.onSurface,
@@ -85,7 +83,7 @@ fun SettingsScreen(
             PreferenceDivider()
             PreferenceRow(
                 title = "通用命令执行",
-                summary = "开启后 agent 可执行任意 shell 命令，守卫仍禁止读取自身密钥",
+                summary = "agent 可执行任意 shell 命令",
                 checked = state.genericShell,
                 onCheckedChange = { want ->
                     if (want) shellDialog = true else callbacks.onGenericShellChange(false)
@@ -94,7 +92,6 @@ fun SettingsScreen(
             PreferenceDivider()
             PreferenceRow(
                 title = "敏感 App 名单",
-                summary = "完全禁止或强制每次授权的应用",
                 showChevron = true,
                 onClick = onOpenSensitive,
             )
@@ -104,28 +101,24 @@ fun SettingsScreen(
         PreferenceGroup {
             PreferenceRow(
                 title = "悬浮球常显",
-                summary = "监督与急停入口；三击悬浮球立即停止",
                 checked = state.ballAlways,
                 onCheckedChange = callbacks.onBallAlwaysChange,
             )
             PreferenceDivider()
             PreferenceRow(
                 title = "操控跑马灯",
-                summary = "agent 操控时屏幕边缘流光；亮起代表真的在操控",
                 checked = state.showOverlay,
                 onCheckedChange = callbacks.onShowOverlayChange,
             )
             PreferenceDivider()
             PreferenceRow(
                 title = "新版悬浮层（双轨）",
-                summary = "Compose 悬浮层与旧版并行，关闭即回退旧版",
                 checked = state.useComposeOverlay,
                 onCheckedChange = callbacks.onUseComposeOverlayChange,
             )
             PreferenceDivider()
             PreferenceRow(
                 title = "授权卡预览",
-                summary = "查看底部授权卡的样子，不会真的放行任何操作",
                 showChevron = true,
                 onClick = onOpenApprovalPreview,
             )
@@ -135,7 +128,6 @@ fun SettingsScreen(
         PreferenceGroup {
             PreferenceRow(
                 title = "配对码",
-                summary = "新设备连接时输入，仍须在手机上点按确认",
                 value = groupedPairingCode(state.pairingCode),
             )
             if (state.hostname.isNotBlank()) {
@@ -147,8 +139,8 @@ fun SettingsScreen(
                 title = "通知监听",
                 summary = when (state.notificationState) {
                     2 -> "已授权并已连接"
-                    1 -> "已授权但未连接，去系统设置关闭再重新开启可恢复"
-                    else -> "未授权，点按去系统设置开启"
+                    1 -> "已授权但未连接，关开一次可恢复"
+                    else -> "未授权"
                 },
                 showChevron = true,
                 onClick = callbacks.onOpenNotificationSettings,
@@ -156,9 +148,31 @@ fun SettingsScreen(
             PreferenceDivider()
             PreferenceRow(
                 title = "无障碍服务",
-                summary = if (state.accessibilityOn) "已开启" else "未开启，点按去系统设置开启",
+                summary = if (state.accessibilityOn) "已开启" else "未开启",
                 showChevron = true,
                 onClick = callbacks.onOpenAccessibilitySettings,
+            )
+        }
+
+        SectionTitle("后台运行")
+        PreferenceGroup {
+            PreferenceRow(
+                title = "电池优化白名单",
+                summary = if (state.batteryExempt) "已开启" else "未开启",
+                showChevron = !state.batteryExempt,
+                onClick = if (state.batteryExempt) null else callbacks.onRequestBatteryExemption,
+            )
+            PreferenceDivider()
+            PreferenceRow(
+                title = "自启动 / 后台运行",
+                showChevron = true,
+                onClick = callbacks.onOpenBackgroundSettings,
+            )
+            PreferenceDivider()
+            PreferenceRow(
+                title = "后台弹出界面",
+                showChevron = true,
+                onClick = callbacks.onOpenBackgroundSettings,
             )
         }
 
@@ -170,7 +184,7 @@ fun SettingsScreen(
             PreferenceDivider()
             PreferenceRow(
                 title = "版本",
-                value = state.versionName.ifBlank { "0.1.0-m3.1" },
+                value = state.versionName.ifBlank { "0.1.0-m3.2" },
             )
             PreferenceDivider()
             PreferenceRow(
@@ -180,12 +194,11 @@ fun SettingsScreen(
             PreferenceDivider()
             PreferenceRow(
                 title = "致谢",
-                summary = "基于 DroidPod 上游演进，感谢其作者与贡献者",
+                summary = "DroidPod 上游",
             )
             PreferenceDivider()
             PreferenceRow(
                 title = "重新运行设置向导",
-                summary = "从第一步重新走一遍，不清除现有授权",
                 showChevron = true,
                 onClick = {
                     callbacks.onOnboardingStepChange(0)
@@ -195,7 +208,6 @@ fun SettingsScreen(
             PreferenceDivider()
             PreferenceRow(
                 title = "打开旧版界面",
-                summary = "双轨回退：旧版界面保留可用",
                 showChevron = true,
                 onClick = callbacks.onOpenLegacyUi,
             )

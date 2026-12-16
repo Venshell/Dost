@@ -44,6 +44,15 @@ final class ShizukuShell {
         }
     }
 
+    /** Server uid (0 root / 2000 shell), -1 when unknown. */
+    static int uid() {
+        try {
+            return binderAlive() ? Shizuku.getUid() : -1;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
     /** Asks Shizuku for permission; the system dialog is Shizuku's own. No-op when not running. */
     static void requestPermission() {
         try {

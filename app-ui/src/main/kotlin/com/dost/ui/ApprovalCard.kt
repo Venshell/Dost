@@ -109,12 +109,6 @@ fun ApprovalCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "不操作将在倒计时结束后默认拒绝，命令不会执行。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(
@@ -153,12 +147,11 @@ fun ApprovalPreviewScreen(onBack: () -> Unit) {
                 delay(100)
                 remaining = (remaining - 0.01f).coerceAtLeast(0f)
             }
-            if (result == null) result = "已超时，默认拒绝（预览，未执行任何操作）。"
+            if (result == null) result = "已超时，默认拒绝"
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = ScreenPadding, vertical = 16.dp)) {
         ScreenHeader("授权卡预览", onBack)
-        BodyText("这是新版授权卡的样子，使用示例内容。点按按钮不会真的放行或拒绝任何操作。")
         Spacer(Modifier.weight(1f))
         if (result != null) {
             Box(
@@ -183,8 +176,8 @@ fun ApprovalPreviewScreen(onBack: () -> Unit) {
                 consequence = "消息发出后对方可见，无法撤回（2 分钟内可在微信内撤回）。",
                 remainingFraction = remaining,
                 queueText = "第 1 个，共 1 个",
-                onAllow = { result = "已允许这一次（预览，未执行任何操作）。" },
-                onReject = { result = "已拒绝，命令未执行（预览）。" },
+                onAllow = { result = "已允许这一次" },
+                onReject = { result = "已拒绝" },
             )
             Spacer(Modifier.height(16.dp))
         }

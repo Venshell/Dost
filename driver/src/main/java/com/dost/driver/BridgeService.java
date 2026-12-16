@@ -206,7 +206,7 @@ public class BridgeService extends Service {
         // notification-listener rebind, policy lease tick, live notification.
         // 5s so a dead ts child or dropped funnel is caught in seconds.
         monitorScheduler.scheduleWithFixedDelay(this::healthTick, 5, 5, TimeUnit.SECONDS);
-        KeepAlive.schedule(this);
+        KeepAlive.applyTierPolicy(this);
         startupSelfClean();
         refreshAlertNotification(this);
     }

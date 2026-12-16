@@ -38,6 +38,17 @@ data class DostUiState(
     val pairingCode: String = "",
     val hostname: String = "",
     val virtualRunning: Boolean = false,
+    val serviceRunning: Boolean = false,
+    val overlayGranted: Boolean = false,
+    val shizukuBinderAlive: Boolean = false,
+    val shizukuGranted: Boolean = false,
+    /** 0 = root mode, 2000 = shell, -1 unknown. */
+    val shizukuUid: Int = -1,
+    /** Tailscale login URL while waiting for auth; blank otherwise. */
+    val authUrl: String = "",
+    val funnelReady: Boolean = false,
+    val mcpUrl: String = "",
+    val batteryExempt: Boolean = false,
     /** Persisted onboarding step so an interrupted setup resumes in place. */
     val onboardingStep: Int = 0,
     val sensitiveModes: Map<String, String> = emptyMap(),
@@ -61,6 +72,16 @@ class DostCallbacks(
     val onOpenAccessibilitySettings: () -> Unit = {},
     val onOpenNotificationSettings: () -> Unit = {},
     val onOpenShizuku: () -> Unit = {},
+    val onOpenOverlaySettings: () -> Unit = {},
+    /** Triggers Shizuku's permission dialog (tier 2/3). */
+    val onRequestShizukuPermission: () -> Unit = {},
+    /** Opens the Tailscale login URL in the browser. */
+    val onOpenTailscaleLogin: (String) -> Unit = {},
+    /** (Re)starts BridgeService / tsfunnel. */
+    val onStartService: () -> Unit = {},
+    val onRequestBatteryExemption: () -> Unit = {},
+    /** Vendor autostart / background-run settings (ColorOS etc.). */
+    val onOpenBackgroundSettings: () -> Unit = {},
     val onPickBallImage: () -> Unit = {},
     val onOpenDefaultAssistantSettings: () -> Unit = {},
     /** Real round-trip check; returns honest result copy. Called off the main thread. */
