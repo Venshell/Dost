@@ -1,15 +1,19 @@
 package com.dost.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -19,13 +23,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 /**
@@ -205,35 +210,10 @@ fun DostApp(state: DostUiState, callbacks: DostCallbacks) {
                                 )
                             }
                         }
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = screen == DostScreen.HOME,
-                                onClick = { screen = DostScreen.HOME },
-                                icon = { DostNavIcon(0, screen == DostScreen.HOME) },
-                                label = { Text("概览") },
-                            )
-                            NavigationBarItem(
-                                selected = screen == DostScreen.ACTIVITY_LOG,
-                                onClick = { screen = DostScreen.ACTIVITY_LOG },
-                                icon = { DostNavIcon(1, screen == DostScreen.ACTIVITY_LOG) },
-                                label = { Text("活动日志") },
-                            )
-                            NavigationBarItem(
-                                selected = screen == DostScreen.SETTINGS ||
-                                    screen == DostScreen.SENSITIVE ||
-                                    screen == DostScreen.APPROVAL_PREVIEW,
-                                onClick = { screen = DostScreen.SETTINGS },
-                                icon = {
-                                    DostNavIcon(
-                                        2,
-                                        screen == DostScreen.SETTINGS ||
-                                            screen == DostScreen.SENSITIVE ||
-                                            screen == DostScreen.APPROVAL_PREVIEW,
-                                    )
-                                },
-                                label = { Text("设置") },
-                            )
-                        }
+                        DostDock(
+                            screen = screen,
+                            onSelect = { screen = it },
+                        )
                     }
                 }
             }
@@ -241,53 +221,98 @@ fun DostApp(state: DostUiState, callbacks: DostCallbacks) {
     }
 }
 
-/** Bottom-nav glyphs (0 house, 1 list, 2 gear), stroke-drawn like the logo. */
+/**
+ * Bottom dock, structured BEM-style (Block Element Modifier):
+ *
+ *   dock                      the floating pill bar (block)
+ *   dock__item                one destination (element)
+ *   dock__item--selected      the current destination (modifier)
+ *   dock__icon / dock__label  the item's glyph and caption (elements)
+ *
+ * The names ride along as testTags so the structure is inspectable in
+ * tests and layout dumps, the same way BEM class names are in a DOM.
+ * One block, elements only exist inside it, state is a modifier on the
+ * element — no screen reaches in and restyles a piece of the dock.
+ */
 @Composable
-private fun DostNavIcon(kind: Int, selected: Boolean) {
-    val color: Color = if (selected) {
+private fun DostDock(screen: DostScreen, onSelect: (DostScreen) -> Unit) {
+    val settingsSelected = screen == DostScreen.SETTINGS ||
+        screen == DostScreen.SENSITIVE ||
+        screen == DostScreen.APPROVAL_PREVIEW
+    Row(
+        Modifier
+            .testTag("dock")
+            .fillMaxWidth()
+            .padding(horizontal = ScreenPadding, vertical = 12.dp)
+            .clip(RoundedCornerShape(32.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                RoundedCornerShape(32.dp),
+            )
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DockItem(
+            icon = LucideIcon.House,
+            label = "概览",
+            selected = screen == DostScreen.HOME,
+            modifier = Modifier.weight(1f),
+        ) { onSelect(DostScreen.HOME) }
+        DockItem(
+            icon = LucideIcon.History,
+            label = "活动日志",
+            selected = screen == DostScreen.ACTIVITY_LOG,
+            modifier = Modifier.weight(1f),
+        ) { onSelect(DostScreen.ACTIVITY_LOG) }
+        DockItem(
+            icon = LucideIcon.SlidersHorizontal,
+            label = "设置",
+            selected = settingsSelected,
+            modifier = Modifier.weight(1f),
+        ) { onSelect(DostScreen.SETTINGS) }
+    }
+}
+
+/** dock__item, with dock__item--selected when it is the current screen. */
+@Composable
+private fun DockItem(
+    icon: LucideIcon,
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val content = if (selected) {
         MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Canvas(Modifier.size(24.dp)) {
-        val w = size.width
-        val h = size.height
-        val style = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when (kind) {
-            0 -> {
-                val path = Path().apply {
-                    moveTo(w * 0.14f, h * 0.48f)
-                    lineTo(w * 0.5f, h * 0.16f)
-                    lineTo(w * 0.86f, h * 0.48f)
-                    moveTo(w * 0.26f, h * 0.4f)
-                    lineTo(w * 0.26f, h * 0.84f)
-                    lineTo(w * 0.74f, h * 0.84f)
-                    lineTo(w * 0.74f, h * 0.4f)
-                }
-                drawPath(path, color, style = style)
-            }
-            1 -> {
-                listOf(0.3f, 0.5f, 0.7f).forEach { y ->
-                    drawLine(color, Offset(w * 0.32f, h * y), Offset(w * 0.84f, h * y), strokeWidth = w * 0.09f, cap = StrokeCap.Round)
-                    drawCircle(color, radius = w * 0.055f, center = Offset(w * 0.16f, h * y))
-                }
-            }
-            else -> {
-                drawCircle(color, radius = w * 0.17f, center = Offset(w / 2, h / 2), style = style)
-                for (i in 0 until 6) {
-                    val a = Math.toRadians((i * 60).toDouble())
-                    val inner = w * 0.3f
-                    val outer = w * 0.42f
-                    drawLine(
-                        color,
-                        Offset(w / 2 + (inner * Math.cos(a)).toFloat(), h / 2 + (inner * Math.sin(a)).toFloat()),
-                        Offset(w / 2 + (outer * Math.cos(a)).toFloat(), h / 2 + (outer * Math.sin(a)).toFloat()),
-                        strokeWidth = w * 0.09f,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-        }
+    Column(
+        modifier
+            .testTag(if (selected) "dock__item--selected" else "dock__item")
+            .clip(RoundedCornerShape(26.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.surfaceContainer,
+            )
+            .clickable(role = Role.Tab) { onClick() }
+            .semantics { this.selected = selected }
+            .heightIn(min = 52.dp)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Lucide(icon, content, modifier = Modifier.testTag("dock__icon"), size = 22.dp)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = content,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            modifier = Modifier.testTag("dock__label"),
+        )
     }
 }
 

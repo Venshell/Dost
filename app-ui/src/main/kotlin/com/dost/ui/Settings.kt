@@ -315,7 +315,9 @@ private fun TierDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Uni
                             color = if (tier == 3) DostBrand.Danger else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
                         )
-                        if (tier == current) Text("✓", fontWeight = FontWeight.Bold)
+                        if (tier == current) {
+                            Lucide(LucideIcon.Check, MaterialTheme.colorScheme.primary, size = 20.dp)
+                        }
                     }
                 }
             }
@@ -374,7 +376,9 @@ private fun ApprovalModeDialog(state: DostUiState, onDismiss: () -> Unit, onPick
                             )
                             Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (isCurrent) Text("✓", fontWeight = FontWeight.Bold)
+                        if (isCurrent) {
+                            Lucide(LucideIcon.Check, MaterialTheme.colorScheme.primary, size = 20.dp)
+                        }
                     }
                 }
                 if (pendingLoosen != null) {
@@ -453,7 +457,9 @@ private fun ApprovalDetailDialog(current: String, onDismiss: () -> Unit, onPick:
                             Text(label, style = MaterialTheme.typography.bodyLarge)
                             Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (isCurrent) Text("✓", fontWeight = FontWeight.Bold)
+                        if (isCurrent) {
+                            Lucide(LucideIcon.Check, MaterialTheme.colorScheme.primary, size = 20.dp)
+                        }
                     }
                 }
             }
@@ -619,11 +625,17 @@ private fun ModeChip(
             .padding(horizontal = 8.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            if (selected) "✓ $text" else text,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selected) {
+                Lucide(LucideIcon.Check, content, size = 14.dp)
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+            text,
             style = MaterialTheme.typography.labelMedium,
             color = content,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
+            )
+        }
     }
 }

@@ -71,7 +71,12 @@ fun OnboardingFlow(state: DostUiState, callbacks: DostCallbacks) {
         ) {
             if (step > 0) {
                 TextButton(onClick = { go(step - 1) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("‹ 返回")
+                    Lucide(
+                        LucideIcon.ChevronLeft,
+                        MaterialTheme.colorScheme.primary,
+                        size = 18.dp,
+                    )
+                    Text("返回")
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -409,7 +414,7 @@ private fun GrantRow(
             modifier = Modifier.weight(1f),
         )
         if (granted && !warn) {
-            Text("✓", style = MaterialTheme.typography.titleMedium, color = DostBrand.Healthy)
+            Lucide(LucideIcon.Check, DostBrand.Healthy, size = 22.dp)
         } else {
             OutlinedButton(
                 onClick = onAction,

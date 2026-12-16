@@ -209,10 +209,10 @@ fun PreferenceRow(
             Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
         } else if (showChevron) {
             Spacer(Modifier.width(8.dp))
-            Text(
-                "›",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Lucide(
+                LucideIcon.ChevronRight,
+                MaterialTheme.colorScheme.onSurfaceVariant,
+                size = 20.dp,
             )
         }
     }
@@ -286,12 +286,17 @@ fun SelectCard(
                 Spacer(Modifier.width(8.dp))
             }
             if (selected) {
-                Text(
-                    "✓ 已选",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (danger) DostBrand.Danger else MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                val checkColor = if (danger) DostBrand.Danger else MaterialTheme.colorScheme.primary
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Lucide(LucideIcon.Check, checkColor, size = 16.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "已选",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = checkColor,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -304,7 +309,13 @@ fun BulletList(items: List<String>) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEach { item ->
             Row {
-                Text("•  ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(
+                    Modifier
+                        .padding(top = 8.dp, end = 10.dp)
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant),
+                )
                 Text(
                     item,
                     style = MaterialTheme.typography.bodyMedium,
@@ -335,7 +346,11 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) {
                     .semantics { contentDescription = "返回" },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("‹", style = MaterialTheme.typography.headlineSmall)
+                Lucide(
+                    LucideIcon.ChevronLeft,
+                    MaterialTheme.colorScheme.onSurface,
+                    size = 24.dp,
+                )
             }
             Spacer(Modifier.width(4.dp))
         }
@@ -394,6 +409,12 @@ fun CopyConnectionPromptButton(state: DostUiState, modifier: Modifier = Modifier
         modifier = modifier.fillMaxWidth().heightIn(min = DostButtonHeight),
         shape = DostButtonShape,
     ) {
+        Lucide(
+            if (copied) LucideIcon.Check else LucideIcon.Copy,
+            MaterialTheme.colorScheme.primary,
+            size = 18.dp,
+        )
+        Spacer(Modifier.width(8.dp))
         Text(if (copied) "已复制" else "复制连接提示词")
     }
 }
