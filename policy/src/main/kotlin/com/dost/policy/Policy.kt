@@ -248,7 +248,8 @@ class PolicyEngine(
             if (readsOwn) return err(DostError.SELF_TARGET_BLOCKED, "Shell access to Dost's own data is blocked.")
         }
         if (call.tool in SCREEN_TOOLS && driver.visiblePackages() == null)
-            return err(DostError.GUARD_UNAVAILABLE, "Guard information unavailable; failing closed.")
+            return err(DostError.GUARD_UNAVAILABLE,
+                "Guard information unavailable (accessibility service not connected); failing closed.")
         return null
     }
 

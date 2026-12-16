@@ -27,6 +27,9 @@ import android.hardware.HardwareBuffer;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Base64;
@@ -110,10 +113,19 @@ public class PhoneAccessibilityService extends AccessibilityService {
         // (duplicate overlay windows, repeated full-screen screenshots).
         if (floatingUi != null) floatingUi.destroy();
         if (overlay != null) overlay.destroy();
-        overlay = new AgentOverlay(this);
-        floatingUi = new FloatingUi(this);
-        ApprovalGate.get().attachUi(floatingUi);
-        floatingUi.start();
+        overlay = null;
+        floatingUi = null;
+        // A UI failure must not take the service down with it: bound
+        // without a ball still serves guard info, and ensureUi() (health
+        // tick) retries the UI. Unbound, every write tool fails closed.
+        try {
+            overlay = new AgentOverlay(this);
+            floatingUi = new FloatingUi(this);
+            ApprovalGate.get().attachUi(floatingUi);
+            floatingUi.start();
+        } catch (Throwable t) {
+            Log.e("Dost", "floating UI failed to start", t);
+        }
         // Loads the pairing code so it is redacted from the first tree on.
         Prefs.getPairingCode(this);
         // The system rebinds this service after boot, app updates and process
@@ -121,6 +133,32 @@ public class PhoneAccessibilityService extends AccessibilityService {
         if (!BridgeState.get().serviceRunning) {
             BridgeService.ensureStarted(this);
         }
+    }
+
+    /**
+     * Self-heal for a bound service whose floating UI never came up
+     * (creation threw, or an overlay install left it half-torn-down):
+     * recreate ball/presenter on the main thread. No-op while unbound —
+     * rebinding itself is AutoGrant.healAccessibilityBinding's job.
+     */
+    static void ensureUi() {
+        PhoneAccessibilityService svc = instance;
+        if (svc == null) return;
+        if (svc.floatingUi != null && svc.overlay != null) return;
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (instance != svc) return;
+            try {
+                if (svc.overlay == null) svc.overlay = new AgentOverlay(svc);
+                if (svc.floatingUi == null) {
+                    svc.floatingUi = new FloatingUi(svc);
+                    ApprovalGate.get().attachUi(svc.floatingUi);
+                    svc.floatingUi.start();
+                    Log.i("Dost", "floating UI recreated by ensureUi");
+                }
+            } catch (Throwable t) {
+                Log.e("Dost", "ensureUi failed", t);
+            }
+        });
     }
 
     @Override

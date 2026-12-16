@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.PermissionInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Log;
 import java.io.File;
@@ -82,6 +83,7 @@ final class AutoGrant {
         step(app, "待机分组",
                 "am set-standby-bucket " + pkg + " active");
         healNotificationBinding(app, pkg);
+        healAccessibilityBinding(app, true);
         // Backend side of the optional vendor rows is covered above
         // (RUN_IN_BACKGROUND / RUN_ANY_IN_BACKGROUND / standby bucket /
         // overlay appop); mark them handled so they do not hang.
@@ -127,6 +129,88 @@ final class AutoGrant {
             }
         }
         audit(app, "notification_binding state=" + DostHost.notificationState(app));
+    }
+
+    // ------------------------------------------------ accessibility heal
+    private static long a11yUnboundSinceMs;
+    private static long a11yLastHealMs;
+    private static int a11yHealStage;
+
+    /**
+     * Granted-but-unbound accessibility service: the overlay-install
+     * twin of the notification-listener problem. The grant survives in
+     * {@code enabled_accessibility_services} but ColorOS does not
+     * rebind the service, so {@code PhoneAccessibilityService.instance}
+     * stays null — no floating ball, no approval presenter, and the
+     * policy guard fails closed on every write tool. Accessibility has
+     * no {@code requestRebind} API, so tier 2/3 heals it the same way
+     * as the listener: stage 0 toggles the component enabled state,
+     * stage 1 rewrites the secure-settings list (own entry out, then
+     * the original list back verbatim). Both run as one shell chain so
+     * the restore half survives even if this process dies mid-heal.
+     * Throttled: first attempt after 10s unbound (the system may still
+     * rebind on its own), then at most once a minute, stages alternate.
+     * Tier 1 has no shell and cannot force a rebind; the settings
+     * toggle remains its path. Blocking: call off the main thread.
+     */
+    static void healAccessibilityBinding(Context ctx, boolean force) {
+        Context app = ctx.getApplicationContext();
+        if (PhoneAccessibilityService.instance != null) {
+            a11yUnboundSinceMs = 0L;
+            a11yHealStage = 0;
+            return;
+        }
+        if (!DostHost.accessibilityOn(app)) return; // not granted: manual path
+        if (!ShizukuShell.permissionGranted()) return; // tier 1 cannot heal
+        long now = SystemClock.elapsedRealtime();
+        if (a11yUnboundSinceMs == 0L) a11yUnboundSinceMs = now;
+        if (!force && (now - a11yUnboundSinceMs < 10_000L
+                || now - a11yLastHealMs < 60_000L)) return;
+        a11yLastHealMs = now;
+        String pkg = app.getPackageName();
+        String component = accessibilityComponent(app, pkg);
+        int stage = a11yHealStage;
+        a11yHealStage = (a11yHealStage + 1) % 2;
+        audit(app, "accessibility_heal stage=" + stage + " component=" + component);
+        if (stage == 0) {
+            exec(app, "accessibility_rebind",
+                    "pm disable " + component + "; pm enable " + component);
+        } else {
+            String current = Settings.Secure.getString(
+                    app.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (current == null || !isShellSafe(current)) {
+                audit(app, "accessibility_heal abort=unsafe_list_value");
+                return;
+            }
+            StringBuilder without = new StringBuilder();
+            for (String entry : current.split(":")) {
+                ComponentName cn = ComponentName.unflattenFromString(entry);
+                if (cn != null && pkg.equals(cn.getPackageName())) continue;
+                if (without.length() > 0) without.append(':');
+                without.append(entry);
+            }
+            String withoutArg = without.length() == 0 ? "''" : without.toString();
+            exec(app, "accessibility_rebind_settings",
+                    "settings put secure enabled_accessibility_services " + withoutArg
+                            + "; sleep 1"
+                            + "; settings put secure enabled_accessibility_services " + current
+                            + "; settings put secure accessibility_enabled 1");
+        }
+        for (int i = 0; i < 15 && PhoneAccessibilityService.instance == null; i++) {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        audit(app, "accessibility_binding bound="
+                + (PhoneAccessibilityService.instance != null));
+        if (PhoneAccessibilityService.instance != null) {
+            a11yUnboundSinceMs = 0L;
+            a11yHealStage = 0;
+        }
     }
 
     private static String check(String label, boolean ok) {

@@ -36,6 +36,7 @@ data class DostUiState(
     val showOverlay: Boolean = true,
     val shizukuEnabled: Boolean = false,
     val accessibilityOn: Boolean = false,
+    val accessibilityBound: Boolean = false,
     val setupCompleted: Boolean = false,
     val useComposeOverlay: Boolean = false,
     val genericShell: Boolean = false,

@@ -223,6 +223,12 @@ public class BridgeService extends Service {
             GuardWiring wiring = GuardWiring.peek();
             if (wiring != null) wiring.policy.tick();
             NotificationBridgeService.ensureBound(this);
+            // Overlay installs can leave the accessibility grant in
+            // place but the service unbound (no ball, no presenter,
+            // guard fail-closed). Heal it here, beside the listener
+            // rebind, instead of waiting for a settings toggle.
+            AutoGrant.healAccessibilityBinding(this, false);
+            PhoneAccessibilityService.ensureUi();
             BridgeState st = BridgeState.get();
             long now = SystemClock.elapsedRealtime();
             if (st.funnelReady && supervisor.isTsAlive()) {

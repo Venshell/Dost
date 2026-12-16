@@ -46,6 +46,9 @@ public final class DostHost {
         public boolean shizukuEnabled;
         /** Our accessibility service is enabled in system settings. */
         public boolean accessibilityOn;
+        /** The service is actually bound (instance live). Granted-but-unbound
+         *  after an overlay install reads on=true, bound=false. */
+        public boolean accessibilityBound;
         public boolean setupCompleted;
         /**
          * Dual-track overlay switch. Default false = existing View overlay.
@@ -114,6 +117,7 @@ public final class DostHost {
         s.showOverlay = Prefs.showOverlayEnabled(app);
         s.shizukuEnabled = Prefs.shizukuEnabled(app);
         s.accessibilityOn = accessibilityOn(app);
+        s.accessibilityBound = PhoneAccessibilityService.instance != null;
         s.setupCompleted = Prefs.setupCompleted(app);
         s.useComposeOverlay = Prefs.useComposeOverlay(app);
         s.genericShell = Prefs.genericShell(app);

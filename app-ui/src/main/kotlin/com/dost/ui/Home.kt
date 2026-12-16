@@ -309,8 +309,40 @@ private fun StatusRows(state: DostUiState, callbacks: DostCallbacks) {
             )
         }
         PreferenceDivider()
-        if (state.accessibilityOn) {
+        if (state.accessibilityOn && state.accessibilityBound) {
             PreferenceRow(title = "无障碍服务", summary = "已开启")
+        } else if (state.accessibilityOn) {
+            // Granted but unbound (overlay install): ball/presenter are
+            // down and writes fail closed. Tier 2/3 self-heals; the
+            // settings toggle is the manual path.
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(warnContainerColor())
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusDot(warnColor())
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "无障碍已授权，但未连接",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = onWarnContainerColor(),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "正在自动恢复；关闭再重新开启无障碍也可恢复",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = onWarnContainerColor(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = callbacks.onOpenAccessibilitySettings,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(percent = 50),
+                ) { Text("去系统设置修复") }
+            }
         } else {
             PreferenceRow(
                 title = "无障碍服务",

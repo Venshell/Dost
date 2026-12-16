@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
             showOverlay = snap.showOverlay,
             shizukuEnabled = snap.shizukuEnabled,
             accessibilityOn = snap.accessibilityOn,
+            accessibilityBound = snap.accessibilityBound,
             setupCompleted = snap.setupCompleted,
             useComposeOverlay = snap.useComposeOverlay,
             genericShell = snap.genericShell,
