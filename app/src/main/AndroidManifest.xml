@@ -43,6 +43,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Legacy driver UI kept for dual-track rollback; not a launcher entry. -->
+        <activity
+            android:name="com.dost.driver.MainActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- specialUse, not dataSync: on targetSdk 35+ a dataSync service cannot be
              started from BOOT_COMPLETED and is stopped after 6 hours per day, and
              this server has to come back after a reboot and stay up. -->

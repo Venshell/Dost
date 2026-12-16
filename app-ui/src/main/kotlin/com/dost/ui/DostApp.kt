@@ -1,0 +1,143 @@
+package com.dost.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+/**
+ * Pure-UI state injected by the host (app module maps the driver facade
+ * snapshot onto this). app-ui never depends on the driver.
+ *
+ * approvalMode: "ask" (Strict) / "delegate" (Balanced) / "full" (Autonomous).
+ * notificationState: 0 未授权 / 1 已授权未连接 / 2 已连接.
+ * sensitiveModes values: FOLLOW / ALWAYS_ASK / FORBIDDEN.
+ * installedApps: (label, packageName) pairs.
+ */
+data class DostUiState(
+    val tier: Int = 1,
+    val approvalMode: String = "delegate",
+    val paused: Boolean = false,
+    val ballAlways: Boolean = true,
+    val showOverlay: Boolean = true,
+    val shizukuEnabled: Boolean = false,
+    val accessibilityOn: Boolean = false,
+    val setupCompleted: Boolean = false,
+    val useComposeOverlay: Boolean = false,
+    val genericShell: Boolean = false,
+    val notificationState: Int = 0,
+    val pairingCode: String = "",
+    val hostname: String = "",
+    val virtualRunning: Boolean = false,
+    /** Persisted onboarding step so an interrupted setup resumes in place. */
+    val onboardingStep: Int = 0,
+    val sensitiveModes: Map<String, String> = emptyMap(),
+    val installedApps: List<Pair<String, String>> = emptyList(),
+    val versionName: String = "",
+)
+
+/** All side effects leave app-ui through these callbacks. */
+class DostCallbacks(
+    val onTierChange: (Int) -> Unit = {},
+    val onApprovalModeChange: (String) -> Unit = {},
+    val onPausedChange: (Boolean) -> Unit = {},
+    val onBallAlwaysChange: (Boolean) -> Unit = {},
+    val onShowOverlayChange: (Boolean) -> Unit = {},
+    val onUseComposeOverlayChange: (Boolean) -> Unit = {},
+    val onGenericShellChange: (Boolean) -> Unit = {},
+    val onSetupCompleted: (Boolean) -> Unit = {},
+    val onEmergencyStop: () -> Unit = {},
+    val onSensitiveModeChange: (packageName: String, mode: String) -> Unit = { _, _ -> },
+    val onOnboardingStepChange: (Int) -> Unit = {},
+    val onOpenAccessibilitySettings: () -> Unit = {},
+    val onOpenNotificationSettings: () -> Unit = {},
+    val onOpenShizuku: () -> Unit = {},
+    val onPickBallImage: () -> Unit = {},
+    val onOpenDefaultAssistantSettings: () -> Unit = {},
+    /** Real round-trip check; returns honest result copy. Called off the main thread. */
+    val onTestConnection: () -> String = { "尚未接入测试连接。" },
+    /** Dual-track rollback: open the legacy driver UI. */
+    val onOpenLegacyUi: () -> Unit = {},
+)
+
+internal enum class DostScreen { HOME, SETTINGS, SENSITIVE, APPROVAL_PREVIEW, ACTIVITY_LOG }
+
+@Composable
+fun DostApp(state: DostUiState, callbacks: DostCallbacks) {
+    DostTheme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                if (!state.setupCompleted) {
+                    OnboardingFlow(state, callbacks)
+                } else {
+                    var screen by rememberSaveable { mutableStateOf(DostScreen.HOME) }
+                    when (screen) {
+                        DostScreen.HOME -> HomeScreen(
+                            state, callbacks,
+                            onOpenSettings = { screen = DostScreen.SETTINGS },
+                            onOpenSensitive = { screen = DostScreen.SENSITIVE },
+                            onOpenActivityLog = { screen = DostScreen.ACTIVITY_LOG },
+                        )
+                        DostScreen.SETTINGS -> SettingsScreen(
+                            state, callbacks,
+                            onBack = { screen = DostScreen.HOME },
+                            onOpenSensitive = { screen = DostScreen.SENSITIVE },
+                            onOpenApprovalPreview = { screen = DostScreen.APPROVAL_PREVIEW },
+                        )
+                        DostScreen.SENSITIVE -> SensitiveAppsScreen(
+                            state, callbacks,
+                            onBack = { screen = DostScreen.SETTINGS },
+                        )
+                        DostScreen.APPROVAL_PREVIEW -> ApprovalPreviewScreen(
+                            onBack = { screen = DostScreen.SETTINGS },
+                        )
+                        DostScreen.ACTIVITY_LOG -> ActivityLogScreen(
+                            onBack = { screen = DostScreen.HOME },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Human names; protocol terms stay in secondary copy only. */
+internal fun tierName(tier: Int): String = when (tier) {
+    1 -> "一级 · 无障碍"
+    2 -> "二级 · Shizuku"
+    3 -> "三级 · Root"
+    else -> "一级 · 无障碍"
+}
+
+internal fun approvalName(mode: String): String = when (mode) {
+    "ask" -> "严格 Strict"
+    "full" -> "全自动 Autonomous"
+    else -> "均衡 Balanced"
+}
+
+/** Strictness rank for "loosening needs confirmation" checks. */
+internal fun approvalRank(mode: String): Int = when (mode) {
+    "ask" -> 0
+    "delegate" -> 1
+    "full" -> 2
+    else -> 1
+}
+
+internal fun groupedPairingCode(code: String): String {
+    val digits = code.filter { it.isDigit() }
+    return if (digits.length == 6) "${digits.take(3)} ${digits.drop(3)}" else code.ifBlank { "------" }
+}
+
+internal val ScreenPadding = 20.dp
