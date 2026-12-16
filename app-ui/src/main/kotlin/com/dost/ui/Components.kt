@@ -20,12 +20,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -40,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -324,5 +331,44 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) {
             Spacer(Modifier.width(4.dp))
         }
         Text(title, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+/** MCP address for the prompt: real mcpUrl first, hostname as fallback. */
+internal fun mcpAddress(state: DostUiState): String {
+    if (state.mcpUrl.isNotBlank()) return state.mcpUrl
+    val host = state.hostname.trim()
+    if (host.isBlank()) return ""
+    return if (host.startsWith("http")) host else "https://$host/mcp"
+}
+
+/**
+ * One-tap connection prompt for the user's agent, DroidPod-style: address,
+ * pairing code, tool families and the guard rules, short enough to paste
+ * into any agent chat.
+ */
+internal fun connectionPrompt(state: DostUiState): String = """
+连接 Dost（手机 MCP 底座）：
+- MCP 地址：${mcpAddress(state)}
+- 配对码：${state.pairingCode}（连接时须在手机上确认）
+- 工具：mobile_*（snapshot/screenshot/click/type/swipe/open_app 等主屏操作）、vdisplay_*（虚拟屏）、dost_*（shell/通知/设备状态）
+- 规则：先 dost_get_device_state 看状态；优先用虚拟屏（vdisplay_create）不抢主屏，用完 vdisplay_stop 关闭；敏感操作会弹授权卡等用户批准，超时默认拒绝，不要绕过；不要操作 Dost 自身界面。
+""".trimIndent()
+
+/** Copies [connectionPrompt]; label flips to 已复制 as the only feedback. */
+@Composable
+fun CopyConnectionPromptButton(state: DostUiState, modifier: Modifier = Modifier) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    OutlinedButton(
+        onClick = {
+            clipboard.setText(AnnotatedString(connectionPrompt(state)))
+            copied = true
+        },
+        enabled = state.pairingCode.isNotBlank() && mcpAddress(state).isNotBlank(),
+        modifier = modifier.heightIn(min = 48.dp),
+        shape = RoundedCornerShape(percent = 50),
+    ) {
+        Text(if (copied) "已复制" else "复制连接提示词")
     }
 }

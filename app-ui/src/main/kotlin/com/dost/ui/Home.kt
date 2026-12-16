@@ -182,6 +182,8 @@ private fun ConnectionCard(state: DostUiState, onOpenSettings: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Spacer(Modifier.height(12.dp))
+            CopyConnectionPromptButton(state)
         }
     }
 }

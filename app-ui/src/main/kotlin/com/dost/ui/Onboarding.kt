@@ -436,6 +436,10 @@ private fun PairingStep(state: DostUiState, callbacks: DostCallbacks, onNext: ()
             }
             Spacer(Modifier.height(12.dp))
             BodyText(if (state.funnelReady) "等待 agent 连接，连接时须在本机确认" else "登录完成后自动继续")
+            if (state.funnelReady) {
+                Spacer(Modifier.height(12.dp))
+                CopyConnectionPromptButton(state)
+            }
         }
     }
 }

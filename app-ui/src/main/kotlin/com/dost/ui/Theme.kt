@@ -10,7 +10,6 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -46,21 +45,23 @@ object DostBrand {
     val Healthy = Color(0xFF1E7A34)
 }
 
-/** Warning colour for the active theme (dark red, never bright yellow). */
+/**
+ * Warning colour for the active theme (dark red, never bright yellow).
+ * Keyed on isSystemInDarkTheme() — the same signal DostTheme uses to pick
+ * the colour scheme — rather than background luminance, so dynamic colour
+ * can never flip the warning into the wrong (light) container on a dark UI.
+ */
 @Composable
 fun warnColor(): Color =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) DostBrand.WarnDark
-    else DostBrand.WarnLight
+    if (isSystemInDarkTheme()) DostBrand.WarnDark else DostBrand.WarnLight
 
 @Composable
 fun warnContainerColor(): Color =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) DostBrand.WarnContainerDark
-    else DostBrand.WarnContainerLight
+    if (isSystemInDarkTheme()) DostBrand.WarnContainerDark else DostBrand.WarnContainerLight
 
 @Composable
 fun onWarnContainerColor(): Color =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) DostBrand.OnWarnContainerDark
-    else DostBrand.OnWarnContainerLight
+    if (isSystemInDarkTheme()) DostBrand.OnWarnContainerDark else DostBrand.OnWarnContainerLight
 
 private val FallbackLight = lightColorScheme(
     primary = DostBrand.Approval,
