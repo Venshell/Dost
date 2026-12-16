@@ -134,55 +134,68 @@ final class AutoGrant {
     // ------------------------------------------------ accessibility heal
     private static long a11yUnboundSinceMs;
     private static long a11yLastHealMs;
-    private static int a11yHealStage;
 
     /**
-     * Granted-but-unbound accessibility service: the overlay-install
-     * twin of the notification-listener problem. The grant survives in
-     * {@code enabled_accessibility_services} but ColorOS does not
-     * rebind the service, so {@code PhoneAccessibilityService.instance}
-     * stays null — no floating ball, no approval presenter, and the
-     * policy guard fails closed on every write tool. Accessibility has
-     * no {@code requestRebind} API, so tier 2/3 heals it the same way
-     * as the listener: stage 0 toggles the component enabled state,
-     * stage 1 rewrites the secure-settings list (own entry out, then
-     * the original list back verbatim). Both run as one shell chain so
-     * the restore half survives even if this process dies mid-heal.
-     * Throttled: first attempt after 10s unbound (the system may still
-     * rebind on its own), then at most once a minute, stages alternate.
-     * Tier 1 has no shell and cannot force a rebind; the settings
-     * toggle remains its path. Blocking: call off the main thread.
+     * Accessibility keep-alive for tier 2/3 (user directive: 自启动并且
+     * 保活). Two failure shapes after an overlay install on ColorOS:
+     * the grant survives in {@code enabled_accessibility_services} but
+     * the service is never rebound, or the grant itself is dropped and
+     * accessibility simply shows as off. Either way
+     * {@code PhoneAccessibilityService.instance} stays null — no
+     * floating ball, no approval presenter, policy guard fail-closed
+     * on every write tool.
+     *
+     * <p>The tier 2/3 user already approved the privileged backend and
+     * auto-grant, so keep-alive re-grants and rebinds on its own:
+     * merge our component back into the secure-settings list (other
+     * apps' entries preserved verbatim); when the grant was present
+     * but unbound, first write the list without our entry so the
+     * system sees a real off→on transition and rebinds. One shell
+     * chain, so the restore half survives even if this process dies
+     * mid-heal.
+     *
+     * <p>Never {@code pm disable} the accessibility component (the
+     * m3.15 stage 0): disabling it makes the system prune the grant
+     * from {@code enabled_accessibility_services} — the heal itself
+     * turned accessibility off, and with the grant gone the old code
+     * returned early forever. The notification listener tolerates
+     * component toggling because its grant lives in separate storage;
+     * accessibility does not.
+     *
+     * <p>Throttled: first attempt after 5s unbound (the system may
+     * still rebind on its own), then at most once per 30s while it
+     * stays down. Tier 1 has no shell; the settings toggle remains
+     * its path. Blocking: call off the main thread.
      */
     static void healAccessibilityBinding(Context ctx, boolean force) {
         Context app = ctx.getApplicationContext();
         if (PhoneAccessibilityService.instance != null) {
             a11yUnboundSinceMs = 0L;
-            a11yHealStage = 0;
             return;
         }
-        if (!DostHost.accessibilityOn(app)) return; // not granted: manual path
-        if (!ShizukuShell.permissionGranted()) return; // tier 1 cannot heal
+        if (Prefs.permissionTier(app) < 2) return; // tier 1: manual path
+        if (!ShizukuShell.permissionGranted()) return; // no backend yet
         long now = SystemClock.elapsedRealtime();
         if (a11yUnboundSinceMs == 0L) a11yUnboundSinceMs = now;
-        if (!force && (now - a11yUnboundSinceMs < 10_000L
-                || now - a11yLastHealMs < 60_000L)) return;
+        if (!force && (now - a11yUnboundSinceMs < 5_000L
+                || now - a11yLastHealMs < 30_000L)) return;
         a11yLastHealMs = now;
         String pkg = app.getPackageName();
         String component = accessibilityComponent(app, pkg);
-        int stage = a11yHealStage;
-        a11yHealStage = (a11yHealStage + 1) % 2;
-        audit(app, "accessibility_heal stage=" + stage + " component=" + component);
-        if (stage == 0) {
-            exec(app, "accessibility_rebind",
-                    "pm disable " + component + "; pm enable " + component);
-        } else {
-            String current = Settings.Secure.getString(
-                    app.getContentResolver(),
-                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            if (current == null || !isShellSafe(current)) {
-                audit(app, "accessibility_heal abort=unsafe_list_value");
-                return;
-            }
+        boolean granted = DostHost.accessibilityOn(app);
+        String current = Settings.Secure.getString(
+                app.getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        String merged = mergeComponentList(current, component);
+        if (merged == null) {
+            audit(app, "accessibility_heal abort=unsafe_list_value");
+            return;
+        }
+        audit(app, "accessibility_heal granted=" + granted
+                + " component=" + component);
+        StringBuilder chain = new StringBuilder();
+        if (granted) {
+            // Present but unbound: force an off→on transition.
             StringBuilder without = new StringBuilder();
             for (String entry : current.split(":")) {
                 ComponentName cn = ComponentName.unflattenFromString(entry);
@@ -190,14 +203,15 @@ final class AutoGrant {
                 if (without.length() > 0) without.append(':');
                 without.append(entry);
             }
-            String withoutArg = without.length() == 0 ? "''" : without.toString();
-            exec(app, "accessibility_rebind_settings",
-                    "settings put secure enabled_accessibility_services " + withoutArg
-                            + "; sleep 1"
-                            + "; settings put secure enabled_accessibility_services " + current
-                            + "; settings put secure accessibility_enabled 1");
+            chain.append("settings put secure enabled_accessibility_services ")
+                    .append(without.length() == 0 ? "''" : without.toString())
+                    .append("; sleep 1; ");
         }
-        for (int i = 0; i < 15 && PhoneAccessibilityService.instance == null; i++) {
+        chain.append("settings put secure enabled_accessibility_services ")
+                .append(merged)
+                .append("; settings put secure accessibility_enabled 1");
+        exec(app, "accessibility_keepalive", chain.toString());
+        for (int i = 0; i < 20 && PhoneAccessibilityService.instance == null; i++) {
             try {
                 Thread.sleep(200);
             } catch (InterruptedException e) {
@@ -205,12 +219,10 @@ final class AutoGrant {
                 break;
             }
         }
-        audit(app, "accessibility_binding bound="
-                + (PhoneAccessibilityService.instance != null));
-        if (PhoneAccessibilityService.instance != null) {
-            a11yUnboundSinceMs = 0L;
-            a11yHealStage = 0;
-        }
+        boolean bound = PhoneAccessibilityService.instance != null;
+        audit(app, "accessibility_binding bound=" + bound
+                + " granted=" + DostHost.accessibilityOn(app));
+        if (bound) a11yUnboundSinceMs = 0L;
     }
 
     private static String check(String label, boolean ok) {
