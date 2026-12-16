@@ -363,6 +363,8 @@ internal fun connectionPrompt(state: DostUiState): String =
         "打开后我会在手机上弹出的授权卡片上批准，链接会等到我决定后返回 JSON，" +
         "里面有 mcp_url 和 access_token。用 Streamable HTTP 连接 mcp_url，" +
         "带 Authorization: Bearer <access_token>，妥善保管令牌不要外泄。" +
+        "地址的 HTTPS 证书由 Tailscale 经 Let's Encrypt 签发，" +
+        "按正常 TLS 验证即可，不要跳过证书校验。" +
         "链接只能用一次、15 分钟内有效；如果返回错误，向我要一份新的连接提示词。" +
         "连接成功后调用 dost_get_device_state 并报告任何设置问题。"
 

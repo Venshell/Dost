@@ -440,20 +440,22 @@ internal fun StatusLine(ok: Boolean, text: String, warn: Boolean = false) {
 private fun PairingStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -> Unit) {
     // Real connection step: BridgeService/tsfunnel state, Tailscale login
     // when the node asks for auth, pairing code once issued.
-    // Pairable = logged in with a known MCP address. That lands well
-    // before funnelReady: tsfunnel emits MCP_URL right after login, but
-    // READY waits for the hostname's certificate (a fresh dost-N name
-    // can take minutes). Gating copy/continue on funnelReady left the
-    // user logged in, address on screen, and no next step — so gate on
-    // pairable and let the copy say the certificate may still be coming.
+    // Certificate gate, like the original Pod: copy/continue unlock only
+    // once funnelReady, i.e. the hostname's HTTPS certificate (Tailscale
+    // via Let's Encrypt) is issued and Funnel is listening. tsfunnel
+    // emits MCP_URL right after login, well before READY — handing out
+    // the prompt then sends the agent at an address whose certificate
+    // does not verify yet. While provisioning, the step shows the
+    // certificate row and a progress bar instead of a dead end.
     // "稍后配对" is the explicit bypass.
     val pairable = state.tsLoggedIn && state.mcpUrl.isNotBlank() &&
         state.pairingCode.isNotBlank()
+    val ready = pairable && state.funnelReady
     StepScaffold(
         title = "连接你的 agent",
         primaryText = "继续",
         onPrimary = onNext,
-        primaryEnabled = pairable,
+        primaryEnabled = ready,
         secondary = { SecondaryTextButton("稍后配对", onNext) },
     ) {
         GrantRow(
@@ -473,6 +475,13 @@ private fun PairingStep(state: DostUiState, callbacks: DostCallbacks, onNext: ()
                 if (state.authUrl.isNotBlank()) callbacks.onOpenTailscaleLogin(state.authUrl)
                 else callbacks.onStartService()
             },
+        )
+        GrantRow(
+            title = "HTTPS 证书",
+            granted = state.funnelReady,
+            warn = state.tsLoggedIn && !state.funnelReady,
+            actionText = if (state.certProvisioning) "签发中" else "重试",
+            onAction = callbacks.onStartService,
         )
         Column(
             Modifier
@@ -512,18 +521,22 @@ private fun PairingStep(state: DostUiState, callbacks: DostCallbacks, onNext: ()
                         "等待 Tailscale 登录链接…"
                     !state.tsLoggedIn -> "点上方「去登录」完成 Tailscale 登录"
                     state.setupError.isNotBlank() ->
-                        "Funnel 还没开启，先在 Tailscale 后台开启 Funnel；提示词可先复制"
-                    state.funnelReady ->
-                        "复制连接提示词发给你的 agent，agent 连接时在本机确认"
+                        "Funnel 还没开启，先在 Tailscale 后台开启 Funnel，开启后这里会自动继续"
+                    ready ->
+                        "证书已确认。复制连接提示词发给你的 agent，agent 连接时在本机确认"
                     state.certProvisioning ->
-                        "复制连接提示词发给你的 agent，agent 连接时在本机确认。" +
-                            "证书准备中，连接可能要稍等片刻"
-                    else ->
-                        "复制连接提示词发给你的 agent，agent 连接时在本机确认。" +
-                            "Funnel 准备中，连接可能要稍等片刻"
+                        "正在为这个地址签发 HTTPS 证书（Tailscale 经 Let's Encrypt），" +
+                            "签好后这里会出现复制按钮，通常几分钟"
+                    pairable ->
+                        "Funnel 准备中，证书确认后这里会出现复制按钮"
+                    else -> "等待连接地址…"
                 },
             )
-            if (pairable) {
+            if (pairable && !ready && state.setupError.isBlank()) {
+                Spacer(Modifier.height(12.dp))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            if (ready) {
                 Spacer(Modifier.height(12.dp))
                 CopyConnectionPromptButton(state)
             }
