@@ -134,6 +134,54 @@ public class PhoneAccessibilityService extends AccessibilityService {
             // A protected secondary window can appear without changing the foreground package.
             screenHold.checkWindow(pkg);
         }
+        touchGazeFallback(event, type);
+    }
+
+    /**
+     * Tier-1 touch gaze: accessibility events carry no finger position,
+     * so the ball looks at the centre of the node the user clicked,
+     * long-clicked, focused or scrolled. Approximation only — tier 2/3
+     * uses the real finger position from evdev and FloatingUi ignores
+     * this path while that stream runs. Sensitive apps and Dost itself
+     * never feed the gaze.
+     */
+    private void touchGazeFallback(AccessibilityEvent event, int type) {
+        FloatingUi floating = floatingUi;
+        if (floating == null) return;
+        if (type == AccessibilityEvent.TYPE_TOUCH_INTERACTION_END) {
+            floating.onTouchInteractionEnd();
+            return;
+        }
+        if (type != AccessibilityEvent.TYPE_VIEW_CLICKED
+                && type != AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+                && type != AccessibilityEvent.TYPE_VIEW_FOCUSED
+                && type != AccessibilityEvent.TYPE_VIEW_SELECTED
+                && type != AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            return;
+        }
+        String pkg = event.getPackageName() == null
+                ? null : event.getPackageName().toString();
+        if (pkg == null || pkg.equals(getPackageName())
+                || SensitiveApps.isSensitive(pkg)) {
+            return;
+        }
+        android.view.accessibility.AccessibilityNodeInfo source = event.getSource();
+        if (source == null) return;
+        try {
+            Rect bounds = new Rect();
+            source.getBoundsInScreen(bounds);
+            if (bounds.width() <= 0 || bounds.height() <= 0) return;
+            // A near-fullscreen node's centre says nothing about where
+            // the finger is; only reasonably local nodes count.
+            DisplayMetrics dm = getResources().getDisplayMetrics();
+            long area = (long) bounds.width() * bounds.height();
+            long screen = (long) dm.widthPixels * dm.heightPixels;
+            if (screen > 0 && area > screen * 3 / 5) return;
+            floating.onAccessibilityTouchPoint(bounds.centerX(), bounds.centerY());
+        } catch (Throwable ignored) {
+        } finally {
+            source.recycle();
+        }
     }
 
     @Override

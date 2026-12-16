@@ -16,6 +16,9 @@ import android.graphics.ImageDecoder;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.util.DisplayMetrics;
+import android.view.Surface;
 import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
@@ -83,6 +86,19 @@ final class FloatingUi {
     private int lastSampleX = Integer.MIN_VALUE;
     private int lastSampleY = Integer.MIN_VALUE;
     private long ballSettledAt;
+    // Touch gaze: the eyes look toward the user's finger. Tier 2/3 reads
+    // the real finger position from evdev via TouchGazeTracker; tier 1
+    // approximates from accessibility click/focus bounds (see
+    // onAccessibilityTouchPoint). Coordinates live only in these fields
+    // long enough to compute a direction.
+    private TouchGazeTracker gazeTracker;
+    private long gazeRetryAt;
+    private int displayRotation = Surface.ROTATION_0;
+    private final java.util.concurrent.atomic.AtomicBoolean gazePostQueued =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile float pendingGazeX;
+    private volatile float pendingGazeY;
+    private volatile boolean pendingGazeHeld;
 
     FloatingUi(AccessibilityService service) {
         this.service = service;
@@ -95,6 +111,7 @@ final class FloatingUi {
 
     void destroy() {
         destroyed = true;
+        if (gazeTracker != null) gazeTracker.stop();
         ui.removeCallbacksAndMessages(null);
         hideBall();
         for (PreviewWindow p : previews.values()) p.hide();
@@ -128,6 +145,7 @@ final class FloatingUi {
         try {
             refreshBall();
             maybeSampleBackground();
+            manageTouchGaze();
             for (PreviewWindow p : previews.values()) p.pollIfDue();
         } catch (Throwable t) {
             // An uncaught main-thread exception kills the whole bridge
@@ -135,6 +153,137 @@ final class FloatingUi {
             Log.e(TAG, "floating tick failed", t);
         } finally {
             if (!destroyed) ui.postDelayed(this::tick, 700);
+        }
+    }
+
+    /**
+     * Keeps the evdev touch stream running exactly while it can be seen
+     * and is allowed: ball shown with the built-in face, tier 2/3 with
+     * Shizuku granted, screen interactive, and no sensitive app in front
+     * (there the stream is stopped outright, not merely ignored).
+     * Checked on the 700 ms tick; a dead stream retries with a pause so
+     * a missing device node cannot spin.
+     */
+    private void manageTouchGaze() {
+        try {
+            displayRotation = wm.getDefaultDisplay().getRotation();
+        } catch (Exception ignored) {
+        }
+        boolean faceShown = ballShown && ballFace != null
+                && ballFace.getVisibility() == View.VISIBLE
+                && !suppressedForScreenshot;
+        boolean wanted = faceShown
+                && Prefs.permissionTier(service) >= 2
+                && ShizukuShell.binderAlive()
+                && ShizukuShell.permissionGranted()
+                && !SensitiveApps.isSensitive(PhoneAccessibilityService.lastPackage)
+                && screenInteractive();
+        if (!wanted) {
+            if (gazeTracker != null && gazeTracker.isRunning()) {
+                gazeTracker.stop();
+                if (ballFace != null) ballFace.releaseTouchGaze();
+            }
+            return;
+        }
+        if (gazeTracker == null) {
+            gazeTracker = new TouchGazeTracker(service, new TouchGazeTracker.Listener() {
+                @Override
+                public void onTouch(float nx, float ny) {
+                    onPanelTouch(nx, ny);
+                }
+
+                @Override
+                public void onRelease() {
+                    ui.post(() -> {
+                        if (ballFace != null) ballFace.releaseTouchGaze();
+                    });
+                }
+            });
+        }
+        if (!gazeTracker.isRunning()
+                && System.currentTimeMillis() >= gazeRetryAt) {
+            gazeRetryAt = System.currentTimeMillis() + 15_000;
+            gazeTracker.start();
+        }
+    }
+
+    private boolean screenInteractive() {
+        try {
+            PowerManager pm = (PowerManager) service.getSystemService(Context.POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** Finger position from evdev, panel-normalized; runs off the UI thread. */
+    private void onPanelTouch(float nx, float ny) {
+        // Panel -> display orientation. ROTATION_90 is the device turned
+        // counter-clockwise from natural, ROTATION_270 clockwise.
+        float dx, dy;
+        switch (displayRotation) {
+            case Surface.ROTATION_90:
+                dx = ny;
+                dy = 1f - nx;
+                break;
+            case Surface.ROTATION_180:
+                dx = 1f - nx;
+                dy = 1f - ny;
+                break;
+            case Surface.ROTATION_270:
+                dx = 1f - ny;
+                dy = nx;
+                break;
+            default:
+                dx = nx;
+                dy = ny;
+                break;
+        }
+        DisplayMetrics dm = new DisplayMetrics();
+        try {
+            wm.getDefaultDisplay().getRealMetrics(dm);
+        } catch (Exception e) {
+            return;
+        }
+        queueGaze(dx * dm.widthPixels, dy * dm.heightPixels,
+                dm.widthPixels, dm.heightPixels, true);
+    }
+
+    /**
+     * Tier-1 fallback: an accessibility click/focus/scroll event's node
+     * centre, in display pixels. Only used while the evdev stream is not
+     * running, so the two sources never fight.
+     */
+    void onAccessibilityTouchPoint(float xPx, float yPx) {
+        if (gazeTracker != null && gazeTracker.isRunning()) return;
+        DisplayMetrics dm = service.getResources().getDisplayMetrics();
+        queueGaze(xPx, yPx, dm.widthPixels, dm.heightPixels, false);
+    }
+
+    void onTouchInteractionEnd() {
+        if (gazeTracker != null && gazeTracker.isRunning()) return;
+        ui.post(() -> {
+            if (ballFace != null) ballFace.releaseTouchGaze();
+        });
+    }
+
+    /** Direction from ball centre to the point, soft-clamped to -1..1. */
+    private void queueGaze(float xPx, float yPx, int screenW, int screenH, boolean held) {
+        if (ballLp == null || screenW <= 0 || screenH <= 0) return;
+        float cx = ballLp.x + ballLp.width / 2f;
+        float cy = ballLp.y + ballLp.height / 2f;
+        // tanh falloff: a finger near the ball barely deflects the eyes,
+        // one across the screen deflects them fully, with no hard edge.
+        pendingGazeX = (float) Math.tanh((xPx - cx) / (screenW * 0.30f));
+        pendingGazeY = (float) Math.tanh((yPx - cy) / (screenH * 0.30f)) * 0.9f;
+        pendingGazeHeld = held;
+        if (gazePostQueued.compareAndSet(false, true)) {
+            ui.post(() -> {
+                gazePostQueued.set(false);
+                if (ballFace != null) {
+                    ballFace.lookAt(pendingGazeX, pendingGazeY, pendingGazeHeld);
+                }
+            });
         }
     }
 
@@ -558,6 +707,14 @@ final class FloatingUi {
         private float gazeTargetX;
         private float gazeTargetY;
         private long nextGazeAt;
+        // Touch gaze overrides the idle wander: while the finger is down
+        // (or briefly after a tap) the eyes track it; on release they
+        // drift back to centre before the wander resumes.
+        private float touchGazeX;
+        private float touchGazeY;
+        private boolean touchHeld;
+        private long touchGazeUntil;
+        private long touchReturnUntil;
         private long nextBlinkAt;
         private long blinkStartAt;
         private long lastFrameAt;
@@ -591,6 +748,28 @@ final class FloatingUi {
             postDelayed(frame, 50);
         }
 
+        /** Eyes toward the finger. {@code held} = finger still down. */
+        void lookAt(float gx, float gy, boolean held) {
+            touchGazeX = clamp(gx, -1f, 1f);
+            touchGazeY = clamp(gy, -1f, 1f);
+            touchHeld = held;
+            long now = System.currentTimeMillis();
+            // A tap (not held) still gets a beat of looking at it.
+            touchGazeUntil = now + (held ? 1200 : 900);
+            touchReturnUntil = touchGazeUntil + 1200;
+            startAnim();
+        }
+
+        void releaseTouchGaze() {
+            if (!touchHeld && touchGazeUntil == 0) return;
+            touchHeld = false;
+            long now = System.currentTimeMillis();
+            // Linger a moment where the finger was, then drift home.
+            touchGazeUntil = Math.min(touchGazeUntil, now + 250);
+            touchReturnUntil = now + 1600;
+            startAnim();
+        }
+
         private long cadence(long min, long max) {
             return min + (long) (Math.random() * Math.max(1, max - min));
         }
@@ -621,7 +800,19 @@ final class FloatingUi {
                     blinkStartAt = now;
                     nextBlinkAt = now + cadence(cad[2], cad[3]);
                 }
-                if (state == STATE_IDLE && now >= nextGazeAt) {
+                boolean touchActive = (touchHeld || now < touchGazeUntil)
+                        && (state == STATE_IDLE || state == STATE_WORKING);
+                boolean returning = !touchActive && now < touchReturnUntil;
+                if (touchActive) {
+                    gazeTargetX = touchGazeX;
+                    gazeTargetY = touchGazeY;
+                    nextGazeAt = Math.max(nextGazeAt, touchReturnUntil + 400);
+                } else if (returning || state != STATE_IDLE) {
+                    // Drift home after the finger lifts; also clears any
+                    // stale idle offset when work/pause/approval starts.
+                    gazeTargetX = 0f;
+                    gazeTargetY = 0f;
+                } else if (now >= nextGazeAt) {
                     nextGazeAt = now + 1400 + (long) (Math.random() * 1800);
                     gazeTargetX = (float) (Math.random() * 2 - 1);
                     gazeTargetY = (float) (Math.random() * 1.2 - 0.6);
@@ -631,7 +822,9 @@ final class FloatingUi {
                 float dt = lastFrameAt == 0 ? 50f
                         : Math.max(8f, Math.min(100f, now - lastFrameAt));
                 lastFrameAt = now;
-                float gazeK = 1f - (float) Math.pow(1f - 0.18f, dt / 50f);
+                // Track the finger eagerly, wander lazily, return slowly.
+                float gazeBase = touchActive ? 0.38f : returning ? 0.07f : 0.18f;
+                float gazeK = 1f - (float) Math.pow(1f - gazeBase, dt / 50f);
                 float morphK = 1f - (float) Math.pow(1f - 0.22f, dt / 50f);
                 float colorK = 1f - (float) Math.pow(1f - 0.16f, dt / 50f);
                 gazeX += (gazeTargetX - gazeX) * gazeK;
@@ -655,10 +848,13 @@ final class FloatingUi {
                 shownBody = lerpColor(shownBody, color, colorK);
                 shownEyes = lerpColor(shownEyes, eyeColor, colorK);
                 invalidate();
-                // 60fps through the blink so the lid motion is smooth;
-                // 20fps is plenty for the slow morph/gaze otherwise.
+                // 60fps through the blink and while tracking a finger so
+                // the motion is smooth; 20fps is plenty otherwise.
                 boolean blinking = blinkStartAt != 0 && now - blinkStartAt < BLINK_MS;
-                postDelayed(this, blinking ? 16 : 50);
+                boolean gazeMoving = touchActive
+                        || (returning && (Math.abs(gazeX) > 0.02f
+                                || Math.abs(gazeY) > 0.02f));
+                postDelayed(this, blinking || gazeMoving ? 16 : 50);
             }
         };
 
@@ -739,7 +935,8 @@ final class FloatingUi {
             int si = shapeIndex();
             float[] sh = GrokBotData.SHAPES[si];
             bodyPath(si, sh);
-            float turn = state == STATE_IDLE ? gazeX * 0.5f : 0f;
+            float turn = (state == STATE_IDLE || state == STATE_WORKING)
+                    ? gazeX * 0.5f : 0f;
             float bodyScale = sh[5] > 0 ? Math.max((float) Math.cos(turn), 0.55f) : 1f;
             canvas.save();
             canvas.translate(fc, fc);
