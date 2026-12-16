@@ -312,6 +312,20 @@ final class RpcDispatcher {
             return new JSONObject().put("code", Prefs.getPairingCode(ctx));
         }
 
+        // Pairing link (/pair?t=…): tsfunnel forwards the presented token;
+        // the phone validates it and blocks on the approval card. Only an
+        // explicit approval returns approved=true, and it burns the token.
+        // Not an MCP tool; paused state already refused it in dispatch().
+        if ("pairing_link".equals(action)) {
+            if (!Prefs.validPairingLinkToken(ctx, p.optString("token"))) {
+                return new JSONObject().put("approved", false).put("error", "invalid_token");
+            }
+            boolean approved = PairingApproval.request(ctx, p.optString("client_name"));
+            if (approved) Prefs.rotatePairingLinkToken(ctx);
+            return new JSONObject().put("approved", approved)
+                    .put("error", approved ? "" : "denied");
+        }
+
         PhoneAccessibilityService ax = PhoneAccessibilityService.instance;
 
         if ("status".equals(action)) {

@@ -147,6 +147,67 @@ final class Prefs {
         return String.format(Locale.US, "%06d", new SecureRandom().nextInt(1_000_000));
     }
 
+    // ------------------------------------------------------ pairing link
+    // The connection prompt carries a one-time pairing link instead of
+    // asking the user to click through a device-flow verification page:
+    // the agent opens /pair?t=<token>, the phone shows an approval card,
+    // and only an approval mints tokens. The link token is single-use
+    // (rotated on approval) and short-lived, so a leaked prompt goes
+    // stale on its own; the card is still the real gate.
+    private static final String KEY_PAIR_LINK_TOKEN = "pair_link_token";
+    private static final String KEY_PAIR_LINK_EXPIRES = "pair_link_expires";
+    static final long PAIR_LINK_TTL_MS = 15 * 60_000L;
+
+    /** Current pairing-link token, minted (or reminted) when expired. */
+    public static String getPairingLinkToken(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        synchronized (Prefs.class) {
+            String token = sp.getString(KEY_PAIR_LINK_TOKEN, "");
+            long expires = sp.getLong(KEY_PAIR_LINK_EXPIRES, 0L);
+            if (token.length() < 32 || System.currentTimeMillis() >= expires) {
+                token = newPairingLinkToken();
+                sp.edit().putString(KEY_PAIR_LINK_TOKEN, token)
+                        .putLong(KEY_PAIR_LINK_EXPIRES,
+                                System.currentTimeMillis() + PAIR_LINK_TTL_MS)
+                        .apply();
+            }
+            return token;
+        }
+    }
+
+    /** Constant-time check of a presented pairing-link token. */
+    public static boolean validPairingLinkToken(Context ctx, String presented) {
+        if (presented == null || presented.isEmpty()) return false;
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        synchronized (Prefs.class) {
+            String token = sp.getString(KEY_PAIR_LINK_TOKEN, "");
+            long expires = sp.getLong(KEY_PAIR_LINK_EXPIRES, 0L);
+            if (token.isEmpty() || System.currentTimeMillis() >= expires) return false;
+            return java.security.MessageDigest.isEqual(
+                    token.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    presented.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+    }
+
+    /** Burns the current link token after a successful pairing. */
+    public static void rotatePairingLinkToken(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        synchronized (Prefs.class) {
+            sp.edit().putString(KEY_PAIR_LINK_TOKEN, newPairingLinkToken())
+                    .putLong(KEY_PAIR_LINK_EXPIRES,
+                            System.currentTimeMillis() + PAIR_LINK_TTL_MS)
+                    .apply();
+        }
+    }
+
+    private static String newPairingLinkToken() {
+        byte[] b = new byte[24];
+        new SecureRandom().nextBytes(b);
+        return android.util.Base64.encodeToString(b,
+                android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP
+                        | android.util.Base64.NO_PADDING);
+    }
+
     /**
      * Every caller that can put the code on screen gets it from the two
      * methods above, so the pattern is always in place before the code is.

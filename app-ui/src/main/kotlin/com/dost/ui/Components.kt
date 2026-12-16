@@ -342,18 +342,29 @@ internal fun mcpAddress(state: DostUiState): String {
     return if (host.startsWith("http")) host else "https://$host/mcp"
 }
 
+/** Pairing-link URL: MCP address origin + /pair?t=<one-time token>. */
+internal fun pairingLink(state: DostUiState): String {
+    val mcp = mcpAddress(state)
+    if (mcp.isBlank() || state.pairingToken.isBlank()) return ""
+    return mcp.removeSuffix("/mcp") + "/pair?t=" + state.pairingToken
+}
+
 /**
- * One-tap connection prompt for the user's agent, DroidPod-style: address,
- * pairing code, tool families and the guard rules, short enough to paste
- * into any agent chat.
+ * One-tap connection prompt for the user's agent. Only how to connect:
+ * the pairing link carries a one-time token, opening it pops an approval
+ * card on the phone, and the response hands back the bearer token for
+ * the MCP address. Tool names and guard rules stay out — they ship in
+ * the MCP tools/list descriptions.
  */
-internal fun connectionPrompt(state: DostUiState): String = """
-连接 Dost（手机 MCP 底座）：
-- MCP 地址：${mcpAddress(state)}
-- 配对码：${state.pairingCode}（连接时须在手机上确认）
-- 工具：mobile_*（snapshot/screenshot/click/type/swipe/open_app 等主屏操作）、vdisplay_*（虚拟屏）、dost_*（shell/通知/设备状态）
-- 规则：先 dost_get_device_state 看状态；优先用虚拟屏（vdisplay_create）不抢主屏，用完 vdisplay_stop 关闭；敏感操作会弹授权卡等用户批准，超时默认拒绝，不要绕过；不要操作 Dost 自身界面。
-""".trimIndent()
+internal fun connectionPrompt(state: DostUiState): String =
+    "帮我连接我的 Android 手机（Dost）。" +
+        "打开这个一次性配对链接：${pairingLink(state)}" +
+        "（可在链接后加 &name=你的名字）。" +
+        "打开后我会在手机上弹出的授权卡片上批准，链接会等到我决定后返回 JSON，" +
+        "里面有 mcp_url 和 access_token。用 Streamable HTTP 连接 mcp_url，" +
+        "带 Authorization: Bearer <access_token>，妥善保管令牌不要外泄。" +
+        "链接只能用一次、15 分钟内有效；如果返回错误，向我要一份新的连接提示词。" +
+        "连接成功后调用 dost_get_device_state 并报告任何设置问题。"
 
 /** Copies [connectionPrompt]; label flips to 已复制 as the only feedback. */
 @Composable
@@ -365,7 +376,7 @@ fun CopyConnectionPromptButton(state: DostUiState, modifier: Modifier = Modifier
             clipboard.setText(AnnotatedString(connectionPrompt(state)))
             copied = true
         },
-        enabled = state.pairingCode.isNotBlank() && mcpAddress(state).isNotBlank(),
+        enabled = pairingLink(state).isNotBlank(),
         modifier = modifier.heightIn(min = 48.dp),
         shape = RoundedCornerShape(percent = 50),
     ) {

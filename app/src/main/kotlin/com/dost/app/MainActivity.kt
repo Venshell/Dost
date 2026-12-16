@@ -106,6 +106,8 @@ class MainActivity : ComponentActivity() {
             genericShell = snap.genericShell,
             notificationState = snap.notificationState,
             pairingCode = snap.pairingCode ?: "",
+            pairingToken = snap.pairingToken ?: "",
+            pendingPairingName = snap.pendingPairingName ?: "",
             hostname = snap.hostname ?: "",
             virtualRunning = snap.virtualRunning,
             serviceRunning = snap.serviceRunning,
@@ -222,6 +224,7 @@ class MainActivity : ComponentActivity() {
         onOpenLegacyUi = {
             startActivity(Intent(this, com.dost.driver.MainActivity::class.java))
         },
+        onDecidePairing = { DostHost.decidePairing(it); refresh() },
     )
 
     /**

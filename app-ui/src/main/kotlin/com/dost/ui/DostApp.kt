@@ -4,8 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +41,10 @@ data class DostUiState(
     val genericShell: Boolean = false,
     val notificationState: Int = 0,
     val pairingCode: String = "",
+    /** One-time pairing-link token carried by the connection prompt. */
+    val pairingToken: String = "",
+    /** Client waiting on the in-app pairing dialog; blank when none. */
+    val pendingPairingName: String = "",
     val hostname: String = "",
     val virtualRunning: Boolean = false,
     val serviceRunning: Boolean = false,
@@ -108,6 +115,8 @@ class DostCallbacks(
     val onTestConnection: () -> String = { "尚未接入测试连接。" },
     /** Dual-track rollback: open the legacy driver UI. */
     val onOpenLegacyUi: () -> Unit = {},
+    /** In-app pairing dialog decision (no-overlay fallback). */
+    val onDecidePairing: (Boolean) -> Unit = {},
 )
 
 internal enum class DostScreen { HOME, SETTINGS, SENSITIVE, APPROVAL_PREVIEW, ACTIVITY_LOG }
@@ -119,6 +128,30 @@ fun DostApp(state: DostUiState, callbacks: DostCallbacks) {
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface,
         ) {
+            // Pairing-link approval, in-app fallback when no overlay card
+            // can show. The agent waits on the /pair request meanwhile.
+            if (state.pendingPairingName.isNotBlank()) {
+                AlertDialog(
+                    onDismissRequest = { callbacks.onDecidePairing(false) },
+                    title = { Text("允许 ${state.pendingPairingName} 连接？") },
+                    text = {
+                        Text(
+                            "${state.pendingPairingName} 请求配对这台手机。" +
+                                "批准后它拿到连接令牌，可通过 Dost 操作手机。"
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { callbacks.onDecidePairing(true) }) {
+                            Text("批准")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { callbacks.onDecidePairing(false) }) {
+                            Text("拒绝")
+                        }
+                    },
+                )
+            }
             Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                 if (!state.setupCompleted) {
                     OnboardingFlow(state, callbacks)

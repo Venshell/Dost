@@ -88,6 +88,9 @@ type App struct {
 	// It is looked up on every approval so rotating it in the app takes effect
 	// immediately, without restarting the Funnel.
 	pairingCode func() (string, error)
+	// pairVerdict asks the phone to validate a pairing-link token and
+	// block on the approval card. Injectable for tests, like pairingCode.
+	pairVerdict func(ctx context.Context, token, clientName string) (approved bool, verdictErr string, err error)
 	now         func() time.Time
 
 	// Pairing attempts are limited globally, not per remote address: Funnel
@@ -224,6 +227,7 @@ func newApp(stateDir, localRPCURL, localSecret string) *App {
 		bodyTimeout: publicBodyTimeout,
 	}
 	a.pairingCode = a.fetchPairingCode
+	a.pairVerdict = a.fetchPairVerdict
 	a.webhooks = newWebhookSender(a.isPaused)
 	a.lease = newScreenLease(func() time.Time { return a.now() })
 	a.net = newNetworkManager(func() time.Time { return a.now() })
@@ -306,6 +310,9 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration":
 		a.handleServerMetadata(w, r)
+		return
+	case "/pair":
+		a.handlePair(w, r)
 		return
 	case "/oauth/device":
 		a.handleDevice(w, r)

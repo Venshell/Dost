@@ -59,6 +59,10 @@ public final class DostHost {
         /** 0 = notification access not granted, 1 = granted but listener not connected, 2 = connected. */
         public int notificationState;
         public String pairingCode;
+        /** One-time pairing-link token for the connection prompt (15 min TTL). */
+        public String pairingToken;
+        /** Client name waiting on the in-app pairing dialog; empty when none. */
+        public String pendingPairingName;
         public String hostname;
         /** Virtual display session is up (probe alive and display running). */
         public boolean virtualRunning;
@@ -108,6 +112,8 @@ public final class DostHost {
         s.genericShell = Prefs.genericShell(app);
         s.notificationState = notificationState(app);
         s.pairingCode = Prefs.getPairingCode(app);
+        s.pairingToken = Prefs.getPairingLinkToken(app);
+        s.pendingPairingName = PairingApproval.pendingClientName();
         s.hostname = Prefs.hostname(app);
         VirtualDisplayClient vd = VirtualDisplayClient.get();
         s.virtualRunning = vd.isAlive() && vd.wasDisplayRunning();
@@ -160,6 +166,11 @@ public final class DostHost {
      */
     public static String autoGrant(Context ctx) {
         return AutoGrant.run(ctx);
+    }
+
+    /** In-app pairing dialog decision (no-overlay fallback). */
+    public static void decidePairing(boolean approved) {
+        PairingApproval.decide(approved);
     }
 
     // ------------------------------------------------------------- setters
