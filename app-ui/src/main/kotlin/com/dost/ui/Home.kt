@@ -108,7 +108,7 @@ private fun HeroCard(state: DostUiState, callbacks: DostCallbacks, hero: HeroSta
                 when (hero) {
                     HeroState.RUNNING -> DostBrand.Approval
                     HeroState.IDLE -> DostBrand.Healthy
-                    HeroState.PAUSED -> DostBrand.Amber
+                    HeroState.PAUSED -> warnColor()
                     HeroState.NOT_CONNECTED -> MaterialTheme.colorScheme.outline
                 },
             )
@@ -242,7 +242,7 @@ private fun VirtualScreenCard(state: DostUiState) {
 private fun StatusRows(state: DostUiState, callbacks: DostCallbacks) {
     PreferenceGroup {
         // Notification listener three states; authorized-but-disconnected is
-        // an amber warning, never healthy green.
+        // a dark-red warning, never healthy green.
         when (state.notificationState) {
             2 -> PreferenceRow(
                 title = "通知监听",
@@ -251,23 +251,23 @@ private fun StatusRows(state: DostUiState, callbacks: DostCallbacks) {
             1 -> Column(
                 Modifier
                     .fillMaxWidth()
-                    .background(DostBrand.AmberContainer)
+                    .background(warnContainerColor())
                     .padding(horizontal = 20.dp, vertical = 12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusDot(DostBrand.Amber)
+                    StatusDot(warnColor())
                     Spacer(Modifier.width(10.dp))
                     Text(
                         "通知监听已授权，但未连接",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = DostBrand.OnAmberContainer,
+                        color = onWarnContainerColor(),
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "关闭再重新开启通知访问可恢复",
                     style = MaterialTheme.typography.bodySmall,
-                    color = DostBrand.OnAmberContainer,
+                    color = onWarnContainerColor(),
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(

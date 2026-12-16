@@ -42,7 +42,7 @@ import kotlinx.coroutines.delay
  *
  * Information hierarchy: final purpose > source screen & target app >
  * concrete action > consequence. The 3dp top bar drains calmly,
- * blue -> amber, never red-flashing.
+ * blue -> dark red, calm, never flashing.
  */
 @Composable
 fun ApprovalCard(
@@ -60,7 +60,7 @@ fun ApprovalCard(
     modifier: Modifier = Modifier,
 ) {
     val fraction = remainingFraction.coerceIn(0f, 1f)
-    val barColor = lerp(DostBrand.Amber, DostBrand.Approval, fraction)
+    val barColor = lerp(warnColor(), DostBrand.Approval, fraction)
     Column(
         modifier
             .fillMaxWidth()

@@ -334,7 +334,7 @@ private fun GrantRow(
     ) {
         StatusDot(
             when {
-                granted && warn -> DostBrand.Amber
+                granted && warn -> warnColor()
                 granted -> DostBrand.Healthy
                 optional -> MaterialTheme.colorScheme.outline
                 else -> MaterialTheme.colorScheme.error
@@ -365,7 +365,7 @@ internal fun StatusLine(ok: Boolean, text: String, warn: Boolean = false) {
         StatusDot(
             when {
                 ok -> DostBrand.Healthy
-                warn -> DostBrand.Amber
+                warn -> warnColor()
                 else -> MaterialTheme.colorScheme.error
             },
         )

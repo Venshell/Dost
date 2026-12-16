@@ -1453,7 +1453,7 @@ final class FloatingUi {
                     statusLine.setText(lastActionLabel);
                     GradientDrawable dot = new GradientDrawable();
                     dot.setShape(GradientDrawable.OVAL);
-                    dot.setColor(Prefs.isPaused(service) ? 0xFFD29922 : 0xFF3FB950);
+                    dot.setColor(Prefs.isPaused(service) ? 0xFFC46A76 : 0xFF3FB950);
                     statusDot.setBackground(dot);
                 });
             } catch (Exception ignored) {
@@ -1497,7 +1497,7 @@ final class FloatingUi {
 
             // Calm 3dp countdown bar at the top (UI spec §4): drains over
             // the untouched 10s window, refills on touch and then drains
-            // over the 60s touch deadline. Blue easing to amber, never a
+            // over the 60s touch deadline. Blue easing to dark red, never a
             // red flash.
             CountdownBarView countdownBar = new CountdownBarView(service);
             LinearLayout.LayoutParams barLp =
@@ -1527,7 +1527,7 @@ final class FloatingUi {
 
             TextView consequence = new TextView(service);
             consequence.setText(req.consequence);
-            consequence.setTextColor(0xFFF0B072);
+            consequence.setTextColor(0xFFE3A6AD);
             consequence.setTextSize(13);
             consequence.setPadding(0, dp(8), 0, dp(6));
             card.addView(consequence);
@@ -1658,12 +1658,12 @@ final class FloatingUi {
     /**
      * Approval-card countdown bar: a quiet track with a filled portion
      * that drains as the deadline approaches, its colour easing from
-     * blue to amber (UI spec §4 — calm, no red, no flashing). Fraction
+     * blue to dark red (calm, low saturation, no flashing). Fraction
      * is time remaining; refill() animates back to full on touch.
      */
     private static final class CountdownBarView extends View {
         private static final int BLUE = 0xFF4C8DFF;
-        private static final int AMBER = 0xFFF0B072;
+        private static final int AMBER = 0xFFC46A76;
         private static final int TRACK = 0xFF2A3038;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.RectF rect = new android.graphics.RectF();
@@ -1714,7 +1714,7 @@ final class FloatingUi {
             float fillW = w * fraction;
             if (fillW <= 0) return;
             // Blue at the leading edge easing to the urgency colour at
-            // the tip; the tip colour itself slides blue -> amber as
+            // the tip; the tip colour itself slides blue -> dark red as
             // time runs out.
             int tip = lerpColor(BLUE, AMBER, 1f - fraction);
             paint.setShader(new android.graphics.LinearGradient(

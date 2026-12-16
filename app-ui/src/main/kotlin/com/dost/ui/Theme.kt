@@ -10,6 +10,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -26,10 +27,17 @@ object DostBrand {
     val Logo = Color(0xFF111111)
     /** Approval / countdown-start blue. */
     val Approval = Color(0xFF1B66D1)
-    /** Countdown-end / warning amber. Never used as "healthy". */
-    val Amber = Color(0xFFB26A00)
-    val AmberContainer = Color(0xFFFFE3B3)
-    val OnAmberContainer = Color(0xFF4A2E00)
+    /**
+     * Countdown-end / warning dark red, low saturation so it reads as a
+     * calm warning instead of a glaring yellow. Never used as "healthy".
+     * Light/dark pairs keep text contrast >= 4.5:1 on their containers.
+     */
+    val WarnLight = Color(0xFF8C2434)
+    val WarnContainerLight = Color(0xFFF0D7DA)
+    val OnWarnContainerLight = Color(0xFF5C1220)
+    val WarnDark = Color(0xFFD98A94)
+    val WarnContainerDark = Color(0xFF4A141C)
+    val OnWarnContainerDark = Color(0xFFF2C9CE)
     /** Danger: Autonomous, emergency stop, camera/mic indicators. */
     val Danger = Color(0xFFC62828)
     val DangerContainer = Color(0xFFF9DEDC)
@@ -37,6 +45,22 @@ object DostBrand {
     /** Healthy / connected green (only for genuinely healthy states). */
     val Healthy = Color(0xFF1E7A34)
 }
+
+/** Warning colour for the active theme (dark red, never bright yellow). */
+@Composable
+fun warnColor(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) DostBrand.WarnDark
+    else DostBrand.WarnLight
+
+@Composable
+fun warnContainerColor(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) DostBrand.WarnContainerDark
+    else DostBrand.WarnContainerLight
+
+@Composable
+fun onWarnContainerColor(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) DostBrand.OnWarnContainerDark
+    else DostBrand.OnWarnContainerLight
 
 private val FallbackLight = lightColorScheme(
     primary = DostBrand.Approval,

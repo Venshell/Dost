@@ -77,10 +77,10 @@ public class MainActivity extends Activity {
     private static final int GREEN_SURFACE = 0xFF16281E;
     private static final int GREEN_STROKE = 0xFF274835;
 
-    private static final int AMBER = 0xFFD29922;
-    private static final int AMBER_TEXT = 0xFFF0B072;
-    private static final int AMBER_SURFACE = 0xFF292014;
-    private static final int AMBER_STROKE = 0xFF543D1D;
+    private static final int AMBER = 0xFFC46A76;
+    private static final int AMBER_TEXT = 0xFFE3A6AD;
+    private static final int AMBER_SURFACE = 0xFF2E1218;
+    private static final int AMBER_STROKE = 0xFF5C2430;
 
     private static final int BLUE = 0xFF6CB6FF;
     private static final int RED = 0xFFF87171;
