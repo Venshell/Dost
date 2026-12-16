@@ -214,6 +214,14 @@ final class GuardWiring {
                 return new ToolResult.Err(com.dost.contract.DostError.GUARD_UNAVAILABLE,
                         "No driver action for " + call.getTool());
             }
+            // Defence in depth: policy already refuses dost_shell while
+            // the generic-shell opt-in is off (via shellEnabled), but the
+            // driver re-checks so no path around policy reaches the shell.
+            if ("dost_shell".equals(call.getTool()) && !Prefs.genericShell(ctx)) {
+                return new ToolResult.Err(com.dost.contract.DostError.GUARD_UNAVAILABLE,
+                        "Generic shell is off. Enable it in Dost Settings "
+                                + "(通用 shell) before running shell commands.");
+            }
             Map<String, Object> args = new LinkedHashMap<>(call.getArgs());
             String callerName = String.valueOf(args.remove("_caller_name"));
             Object lease = args.remove("_lease_ttl_ms");
@@ -284,8 +292,28 @@ final class GuardWiring {
         @Override public boolean isSensitivePackage(String pkg) {
             return pkg != null && Prefs.sensitiveGuardEnabled(ctx) && SensitiveApps.isSensitive(pkg);
         }
-        @Override public SensitiveMode sensitiveMode(String pkg) { return SensitiveMode.FOLLOW; }
-        @Override public boolean shellEnabled() { return Prefs.shizukuEnabled(ctx); }
+        /**
+         * User-set sensitive list (Settings, persisted via DostHost).
+         * FOLLOW keeps the built-in sensitive-app guard in charge;
+         * ALWAYS_ASK cards every action on the package in any policy,
+         * FORBIDDEN blocks it outright.
+         */
+        @Override public SensitiveMode sensitiveMode(String pkg) {
+            if (pkg == null || pkg.isEmpty()) return SensitiveMode.FOLLOW;
+            String mode = Prefs.sensitiveModes(ctx).get(pkg);
+            if (Prefs.SENSITIVE_ALWAYS_ASK.equals(mode)) return SensitiveMode.ALWAYS_ASK;
+            if (Prefs.SENSITIVE_FORBIDDEN.equals(mode)) return SensitiveMode.FORBIDDEN;
+            return SensitiveMode.FOLLOW;
+        }
+        /**
+         * Policy gate for dost_shell (and dost_ui_dump, which rides the
+         * same shell backend): needs both the Shizuku backend and the
+         * user's generic-shell opt-in. See Prefs.genericShell for the
+         * grandfathering of existing Shizuku installs.
+         */
+        @Override public boolean shellEnabled() {
+            return Prefs.shizukuEnabled(ctx) && Prefs.genericShell(ctx);
+        }
     }
 
     // ------------------------------------------------------------ json glue

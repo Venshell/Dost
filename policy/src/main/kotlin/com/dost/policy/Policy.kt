@@ -240,7 +240,8 @@ class PolicyEngine(
             return err(DostError.SELF_TARGET_BLOCKED, "Dost's own window is in front; input/capture blocked.")
         if (call.tool == "dost_shell" || call.tool == "dost_ui_dump") {
             if (!driver.shellEnabled())
-                return err(DostError.GUARD_UNAVAILABLE, "Generic shell is disabled (default off).")
+                return err(DostError.GUARD_UNAVAILABLE,
+                    "Generic shell is off (default off). Enable it in Dost Settings (通用 shell) before running shell commands.")
             val cmd = (call.args["command"]?.toString() ?: "").lowercase()
             val readsOwn = (own.lowercase() in cmd || "shared_prefs" in cmd || "dost_prefs" in cmd) &&
                 listOf("cat ", "cp ", "tar", "base64", "strings", "run-as", "/data/", "shared_prefs").any { it in cmd }

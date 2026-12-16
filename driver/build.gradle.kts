@@ -9,7 +9,10 @@ android {
 }
 dependencies {
     implementation(project(":core-contract"))
-    implementation(project(":policy"))
-    implementation(project(":protocol"))
+    // Assembly lives in :app, which implements every module; driver only
+    // needs policy/protocol types to compile against, so they are not
+    // packaged through the driver AAR.
+    compileOnly(project(":policy"))
+    compileOnly(project(":protocol"))
     implementation(files("libs/shizuku-api.jar", "libs/shizuku-aidl.jar", "libs/shizuku-provider.jar"))
 }

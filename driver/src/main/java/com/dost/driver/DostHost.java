@@ -1,0 +1,260 @@
+package com.dost.driver;
+
+import android.app.NotificationManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.provider.Settings;
+import android.util.Log;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Public facade over the driver for the app layer (M3 Compose shell).
+ * {@link Prefs} and friends stay package-private; everything the UI needs
+ * to read or flip goes through here so the assembly boundary is one file.
+ * All methods are safe to call from the main thread: reads are
+ * SharedPreferences / PackageManager queries, and the one blocking path
+ * (emergency stop tearing the virtual display down) runs on its own
+ * thread.
+ */
+public final class DostHost {
+    private static final String TAG = "Dost";
+
+    private DostHost() {
+    }
+
+    /** Point-in-time view of everything the shell renders. Plain fields, no live binding. */
+    public static final class Snapshot {
+        /** Permission tier: 1 accessibility, 2 Shizuku, 3 root. */
+        public int tier;
+        /** Approval mode: "ask" | "delegate" | "full" (see Prefs.APPROVAL_*). */
+        public String approvalMode;
+        public boolean paused;
+        /** Floating ball always shown vs active-only. */
+        public boolean ballAlways;
+        /** Edge glow / status label / agent cursor overlay. */
+        public boolean showOverlay;
+        public boolean shizukuEnabled;
+        /** Our accessibility service is enabled in system settings. */
+        public boolean accessibilityOn;
+        public boolean setupCompleted;
+        /**
+         * Dual-track overlay switch. Default false = existing View overlay.
+         * True currently still runs the View overlay (the Compose overlay
+         * has not landed yet); the state is readable/writable so the shell
+         * can offer the toggle before the renderer swaps.
+         */
+        public boolean useComposeOverlay;
+        /** Agent may run arbitrary shell commands (dost_shell). See Prefs.genericShell. */
+        public boolean genericShell;
+        /** 0 = notification access not granted, 1 = granted but listener not connected, 2 = connected. */
+        public int notificationState;
+        public String pairingCode;
+        public String hostname;
+        /** Virtual display session is up (probe alive and display running). */
+        public boolean virtualRunning;
+    }
+
+    public static Snapshot snapshot(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        Snapshot s = new Snapshot();
+        s.tier = Prefs.permissionTier(app);
+        s.approvalMode = Prefs.approvalMode(app);
+        s.paused = Prefs.isPaused(app);
+        s.ballAlways = Prefs.ballAlwaysShow(app);
+        s.showOverlay = Prefs.showOverlayEnabled(app);
+        s.shizukuEnabled = Prefs.shizukuEnabled(app);
+        s.accessibilityOn = accessibilityOn(app);
+        s.setupCompleted = Prefs.setupCompleted(app);
+        s.useComposeOverlay = Prefs.useComposeOverlay(app);
+        s.genericShell = Prefs.genericShell(app);
+        s.notificationState = notificationState(app);
+        s.pairingCode = Prefs.getPairingCode(app);
+        s.hostname = Prefs.hostname(app);
+        VirtualDisplayClient vd = VirtualDisplayClient.get();
+        s.virtualRunning = vd.isAlive() && vd.wasDisplayRunning();
+        return s;
+    }
+
+    // ------------------------------------------------------------- setters
+
+    /** Records the tier; tier >= 2 also turns the Shizuku backend switch on (Prefs semantics). */
+    public static void setTier(Context ctx, int tier) {
+        Prefs.setPermissionTier(ctx.getApplicationContext(), tier);
+    }
+
+    /** "ask" | "delegate" | "full"; unknown values read back as "ask". */
+    public static void setApprovalMode(Context ctx, String mode) {
+        Prefs.setApprovalMode(ctx.getApplicationContext(), mode);
+    }
+
+    /**
+     * Kill switch. Unpausing is also the manual recovery from an
+     * emergency stop: it asks the policy to resume (its 3 s cooldown
+     * still applies, so an unpause inside the cooldown leaves the policy
+     * locked until the next unpause or a fresh client session).
+     */
+    public static void setPaused(Context ctx, boolean paused) {
+        BridgeService.setPaused(ctx, paused);
+        if (!paused) {
+            GuardWiring wiring = GuardWiring.peek();
+            if (wiring != null) {
+                boolean resumed = wiring.policy.resume();
+                Log.i(TAG, "estop resume on unpause: " + resumed);
+            }
+        }
+    }
+
+    public static void setBallAlways(Context ctx, boolean always) {
+        Prefs.setBallAlwaysShow(ctx.getApplicationContext(), always);
+    }
+
+    public static void setShowOverlay(Context ctx, boolean enabled) {
+        Prefs.setShowOverlay(ctx.getApplicationContext(), enabled);
+    }
+
+    /** See {@link Snapshot#useComposeOverlay}: state only until the Compose overlay lands. */
+    public static void setUseComposeOverlay(Context ctx, boolean enabled) {
+        Prefs.setUseComposeOverlay(ctx.getApplicationContext(), enabled);
+    }
+
+    public static void setGenericShell(Context ctx, boolean enabled) {
+        Prefs.setGenericShell(ctx.getApplicationContext(), enabled);
+    }
+
+    public static void setSetupCompleted(Context ctx, boolean completed) {
+        Prefs.setSetupCompleted(ctx.getApplicationContext(), completed);
+    }
+
+    // -------------------------------------------------------- emergency stop
+
+    /**
+     * Emergency stop, from any trigger (ball triple-tap, volume-key
+     * double-tap, shell UI): pause at once (the pref gates RPC
+     * immediately), then on a background thread clear the approval queue
+     * and lock the policy, and destroy the virtual display. The display
+     * teardown can block for seconds on a wedged probe, so it never runs
+     * on the caller's thread; the pause and the policy lock are what the
+     * user feels, and both land before teardown finishes. Recovery is
+     * manual only, via {@link #setPaused} false.
+     */
+    public static void emergencyStop(Context ctx) {
+        final Context app = ctx.getApplicationContext();
+        BridgeService.setPaused(app, true);
+        Log.w(TAG, "emergency stop");
+        Thread t = new Thread(() -> {
+            GuardWiring wiring = GuardWiring.peek();
+            if (wiring != null) {
+                try {
+                    // Dismisses pending cards and destroys the virtual
+                    // display the policy is tracking.
+                    wiring.policy.emergencyStop();
+                } catch (Throwable e) {
+                    Log.e(TAG, "policy emergencyStop failed", e);
+                }
+            }
+            // A display the policy never tracked (created before the
+            // wiring existed, or no wiring at all) still has to die.
+            VirtualDisplayClient vd = VirtualDisplayClient.get();
+            if (vd.wasDisplayRunning()) {
+                try {
+                    vd.stop("emergency_stop");
+                } catch (Exception ignored) {
+                    // Probe already gone; noteDisplayStopped settles state.
+                }
+                vd.noteDisplayStopped();
+            }
+        }, "dost-estop");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    // ------------------------------------------------------- sensitive list
+
+    /**
+     * User-set per-package sensitive modes (pkg -> "ALWAYS_ASK" |
+     * "FORBIDDEN"). Packages not in the map follow the global policy
+     * ("FOLLOW"). Persisted in dost_prefs under sensitive_modes_json.
+     */
+    public static Map<String, String> sensitiveModes(Context ctx) {
+        return Prefs.sensitiveModes(ctx.getApplicationContext());
+    }
+
+    /** mode: "FOLLOW" (removes the entry) | "ALWAYS_ASK" | "FORBIDDEN". */
+    public static void setSensitiveMode(Context ctx, String pkg, String mode) {
+        Prefs.setSensitiveMode(ctx.getApplicationContext(), pkg, mode);
+    }
+
+    /**
+     * Apps with a launcher entry, as [label, package] pairs sorted by
+     * label. One row per package even if it exposes several launcher
+     * activities. QUERY_ALL_PACKAGES is declared by the app manifest.
+     */
+    public static List<String[]> installedApps(Context ctx) {
+        PackageManager pm = ctx.getPackageManager();
+        Intent main = new Intent(Intent.ACTION_MAIN, null);
+        main.addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> resolved = pm.queryIntentActivities(main, 0);
+        Map<String, String> byPackage = new java.util.LinkedHashMap<>();
+        for (ResolveInfo ri : resolved) {
+            if (ri.activityInfo == null) continue;
+            String pkg = ri.activityInfo.packageName;
+            if (pkg == null || byPackage.containsKey(pkg)) continue;
+            CharSequence label = ri.loadLabel(pm);
+            byPackage.put(pkg, label == null ? pkg : label.toString());
+        }
+        List<String[]> out = new ArrayList<>();
+        for (Map.Entry<String, String> e : byPackage.entrySet()) {
+            out.add(new String[] {e.getValue(), e.getKey()});
+        }
+        out.sort(Comparator
+                .comparing((String[] row) -> row[0], String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(row -> row[1]));
+        return out;
+    }
+
+    // ------------------------------------------------------------ state probes
+
+    /**
+     * 0 = notification access not granted, 1 = granted but the listener
+     * service is not connected yet (e.g. right after an app update),
+     * 2 = granted and connected.
+     */
+    public static int notificationState(Context ctx) {
+        if (!NotificationBridgeService.isGranted(ctx)) return 0;
+        return NotificationBridgeService.instance != null ? 2 : 1;
+    }
+
+    /**
+     * Whether our accessibility service is enabled, read from
+     * Settings.Secure. The manifest component lives in the app layer
+     * (a thin subclass of PhoneAccessibilityService), which the driver
+     * cannot reference, so any enabled accessibility service in our own
+     * package counts — there is exactly one.
+     */
+    public static boolean accessibilityOn(Context ctx) {
+        String enabled = Settings.Secure.getString(
+                ctx.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (enabled == null || enabled.isEmpty()) return false;
+        String own = ctx.getPackageName();
+        for (String flat : enabled.split(":")) {
+            ComponentName cn = ComponentName.unflattenFromString(flat);
+            if (cn != null && own.equals(cn.getPackageName())) return true;
+        }
+        return false;
+    }
+
+    /** NotificationManager grant check, shared with NotificationBridgeService. */
+    static boolean notificationAccessGranted(Context ctx) {
+        NotificationManager nm =
+                (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return false;
+        return nm.isNotificationListenerAccessGranted(
+                new ComponentName(ctx, NotificationBridgeService.class));
+    }
+}

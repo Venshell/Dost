@@ -32,6 +32,7 @@ import android.os.SystemClock;
 import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.view.Display;
+import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
@@ -138,6 +139,35 @@ public class PhoneAccessibilityService extends AccessibilityService {
     @Override
     public void onInterrupt() {
         screenHold.cancel();
+    }
+
+    // Double-tap volume-key emergency stop (UI spec §5): two presses of
+    // the same volume key within 600 ms. Requires
+    // flagRequestFilterKeyEvents + canRequestFilterKeyEvents in the
+    // service config. Never consumes the key (always returns false), so
+    // volume still changes normally; key repeats from holding the key
+    // down do not count.
+    private int lastVolumeKeyCode;
+    private long lastVolumeKeyAtMs;
+
+    @Override
+    protected boolean onKeyEvent(KeyEvent event) {
+        if (event != null && event.getAction() == KeyEvent.ACTION_DOWN
+                && event.getRepeatCount() == 0
+                && (event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_UP
+                        || event.getKeyCode() == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            long now = SystemClock.uptimeMillis();
+            if (event.getKeyCode() == lastVolumeKeyCode
+                    && now - lastVolumeKeyAtMs <= 600) {
+                lastVolumeKeyCode = 0;
+                lastVolumeKeyAtMs = 0;
+                DostHost.emergencyStop(this);
+            } else {
+                lastVolumeKeyCode = event.getKeyCode();
+                lastVolumeKeyAtMs = now;
+            }
+        }
+        return false;
     }
 
     @Override

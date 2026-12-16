@@ -6,9 +6,12 @@ import android.net.Uri;
 import android.util.Log;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
+import org.json.JSONObject;
 
 /**
  * What the user has set, as it is kept in SharedPreferences, and the values
@@ -80,6 +83,26 @@ final class Prefs {
     public static final String DEFAULT_HOSTNAME = "dost";
     /** Set by MainActivity once the initial 5-step setup has completed at least once. */
     public static final String KEY_SETUP_COMPLETED = "setup_completed_once";
+    /**
+     * Dual-track overlay switch (M3): false (default) = the existing View
+     * overlay (FloatingUi); true = Compose overlay once it lands. Until
+     * then the flag is only readable/writable state and the View overlay
+     * keeps running either way.
+     */
+    public static final String KEY_USE_COMPOSE_OVERLAY = "use_compose_overlay";
+    /**
+     * Generic shell (dost_shell) opt-in, spec default off. Unset means the
+     * user never touched the switch: existing Shizuku users are
+     * grandfathered (treated as on) so an update does not silently break
+     * their shell; once explicitly set, the stored value wins. See
+     * {@link #genericShell(Context)}.
+     */
+    public static final String KEY_GENERIC_SHELL = "generic_shell";
+    /** Per-package sensitive modes as a JSON object: pkg -> ALWAYS_ASK | FORBIDDEN. */
+    public static final String KEY_SENSITIVE_MODES = "sensitive_modes_json";
+    public static final String SENSITIVE_FOLLOW = "FOLLOW";
+    public static final String SENSITIVE_ALWAYS_ASK = "ALWAYS_ASK";
+    public static final String SENSITIVE_FORBIDDEN = "FORBIDDEN";
     static final String KEY_LAST_EXIT_TS = "last_seen_exit_ts";
     private static volatile Pattern pairingCodePattern;
     /** The saved webhook URL and signing secret, blanked out of Dost's own screen like the code. */
@@ -435,6 +458,95 @@ final class Prefs {
     public static void setBallColor(Context ctx, int argb) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putInt(KEY_BALL_COLOR, argb).apply();
+    }
+
+    public static boolean setupCompleted(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_SETUP_COMPLETED, false);
+    }
+
+    public static void setSetupCompleted(Context ctx, boolean completed) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_SETUP_COMPLETED, completed).apply();
+        Log.i(TAG, "setup_completed=" + completed);
+    }
+
+    public static String hostname(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_HOSTNAME, DEFAULT_HOSTNAME);
+    }
+
+    public static boolean useComposeOverlay(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_USE_COMPOSE_OVERLAY, false);
+    }
+
+    public static void setUseComposeOverlay(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_USE_COMPOSE_OVERLAY, enabled).apply();
+        Log.i(TAG, "use_compose_overlay=" + enabled);
+    }
+
+    /**
+     * Whether the agent may run arbitrary shell commands (dost_shell).
+     * Spec default is off, but an unset pref on an install that already
+     * enabled Shizuku counts as on: those users already rely on shell and
+     * an update must not silently take it away. Fresh installs (Shizuku
+     * still off) read false, and any explicit Settings choice is stored
+     * and wins from then on.
+     */
+    public static boolean genericShell(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!sp.contains(KEY_GENERIC_SHELL)) return shizukuEnabled(ctx);
+        return sp.getBoolean(KEY_GENERIC_SHELL, false);
+    }
+
+    public static void setGenericShell(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_GENERIC_SHELL, enabled).apply();
+        Log.i(TAG, "generic_shell=" + enabled);
+    }
+
+    /**
+     * User-set per-package sensitive modes; only non-FOLLOW entries are
+     * stored. Values are {@link #SENSITIVE_ALWAYS_ASK} or
+     * {@link #SENSITIVE_FORBIDDEN}; anything else in the JSON is dropped.
+     */
+    public static Map<String, String> sensitiveModes(Context ctx) {
+        Map<String, String> out = new LinkedHashMap<>();
+        String json = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_SENSITIVE_MODES, "");
+        if (json == null || json.isEmpty()) return out;
+        try {
+            JSONObject obj = new JSONObject(json);
+            java.util.Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                String pkg = keys.next();
+                String mode = obj.optString(pkg, "");
+                if (SENSITIVE_ALWAYS_ASK.equals(mode) || SENSITIVE_FORBIDDEN.equals(mode)) {
+                    out.put(pkg, mode);
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "sensitive_modes_json unreadable, treating as empty");
+        }
+        return out;
+    }
+
+    /** FOLLOW (or null/unknown) removes the entry, back to the global policy. */
+    public static void setSensitiveMode(Context ctx, String pkg, String mode) {
+        if (pkg == null || pkg.isEmpty()) return;
+        synchronized (Prefs.class) {
+            Map<String, String> modes = sensitiveModes(ctx);
+            if (SENSITIVE_ALWAYS_ASK.equals(mode) || SENSITIVE_FORBIDDEN.equals(mode)) {
+                modes.put(pkg, mode);
+            } else {
+                modes.remove(pkg);
+            }
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_SENSITIVE_MODES, new JSONObject(modes).toString()).apply();
+        }
+        Log.i(TAG, "sensitive_mode " + pkg + "=" + mode);
     }
 
     private Prefs() {

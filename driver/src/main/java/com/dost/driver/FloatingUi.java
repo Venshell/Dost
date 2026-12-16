@@ -335,17 +335,32 @@ final class FloatingUi {
         return lp;
     }
 
-    /** Tap toggles pause, long-press takes over (pause + preview), drag moves, release snaps to edge. */
+    /**
+     * Tap counting in a 450 ms window (UI spec §5): single tap toggles
+     * pause (delayed until the window closes so a second/third tap can
+     * still claim the gesture), double tap opens the preview, triple tap
+     * is the emergency stop (fires at once, no window wait). Drag moves
+     * the ball and cancels any pending tap sequence; release snaps to
+     * the edge. Extra pointers after the first are ignored.
+     */
     private final class BallTouch implements View.OnTouchListener {
+        private static final long TAP_WINDOW_MS = 450;
         private float downX, downY;
         private int startX, startY;
         private long downAt;
-        private boolean longFired;
-        private final Runnable longPress = () -> {
-            longFired = true;
-            BridgeService.setPaused(service, true);
-            openPreview(currentDisplayId());
-            refreshBall();
+        private boolean dragging;
+        private int tapCount;
+        private final Runnable resolveTaps = () -> {
+            int taps = tapCount;
+            tapCount = 0;
+            if (taps == 1) {
+                DostHost.setPaused(service, !Prefs.isPaused(service));
+                refreshBall();
+            } else if (taps == 2) {
+                openPreview(currentDisplayId());
+                refreshBall();
+            }
+            // 3+ never reaches here: triple tap fires on the third tap.
         };
 
         @Override
@@ -357,13 +372,24 @@ final class FloatingUi {
                     startX = ballLp.x;
                     startY = ballLp.y;
                     downAt = System.currentTimeMillis();
-                    longFired = false;
-                    ui.postDelayed(longPress, 550);
+                    dragging = false;
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_POINTER_UP:
+                    // One finger drives the ball; later pointers are noise.
                     return true;
                 case MotionEvent.ACTION_MOVE: {
                     float dx = e.getRawX() - downX;
                     float dy = e.getRawY() - downY;
-                    if (Math.abs(dx) + Math.abs(dy) > dp(10)) ui.removeCallbacks(longPress);
+                    if (Math.abs(dx) + Math.abs(dy) > dp(10) && !dragging) {
+                        dragging = true;
+                        // A drag claims the gesture: a pending single-tap
+                        // pause must not fire mid-drag.
+                        tapCount = 0;
+                        ui.removeCallbacks(resolveTaps);
+                    }
+                    // The ball follows the finger from the first move, as
+                    // before; the threshold only decides tap vs drag.
                     ballLp.x = startX + (int) dx;
                     ballLp.y = startY + (int) dy;
                     try {
@@ -372,19 +398,33 @@ final class FloatingUi {
                     }
                     return true;
                 }
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL: {
-                    ui.removeCallbacks(longPress);
+                case MotionEvent.ACTION_UP: {
                     float moved = Math.abs(e.getRawX() - downX) + Math.abs(e.getRawY() - downY);
-                    if (!longFired && moved < dp(10)
-                            && System.currentTimeMillis() - downAt < 550) {
-                        BridgeService.setPaused(service, !Prefs.isPaused(service));
-                        refreshBall();
-                    } else if (!longFired) {
+                    boolean tap = !dragging && moved < dp(10)
+                            && System.currentTimeMillis() - downAt < 550;
+                    if (tap) {
+                        tapCount++;
+                        ui.removeCallbacks(resolveTaps);
+                        if (tapCount >= 3) {
+                            tapCount = 0;
+                            DostHost.emergencyStop(service);
+                            refreshBall();
+                        } else {
+                            ui.postDelayed(resolveTaps, TAP_WINDOW_MS);
+                        }
+                    } else if (dragging) {
                         snapToEdge();
                     }
+                    dragging = false;
                     return true;
                 }
+                case MotionEvent.ACTION_CANCEL:
+                    // System took the gesture away: drop the sequence
+                    // rather than firing a pause the user never finished.
+                    tapCount = 0;
+                    ui.removeCallbacks(resolveTaps);
+                    dragging = false;
+                    return true;
                 default:
                     return false;
             }
@@ -1037,7 +1077,8 @@ final class FloatingUi {
             LinearLayout buttons = new LinearLayout(service);
             Button pause = smallButton(service.getString(R.string.preview_pause));
             pause.setOnClickListener(v -> {
-                BridgeService.setPaused(service, !Prefs.isPaused(service));
+                // Through DostHost so unpausing also recovers from estop.
+                DostHost.setPaused(service, !Prefs.isPaused(service));
                 refreshBall();
             });
             Button stop = smallButton(service.getString(R.string.preview_stop));
@@ -1249,10 +1290,23 @@ final class FloatingUi {
             card.setOrientation(LinearLayout.VERTICAL);
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(0xFF1C2026);
-            bg.setCornerRadius(dp(20));
+            // 28dp squircle approximation (UI spec §0.1/§4): GradientDrawable
+            // only does circular corners, so the radius carries the shape
+            // until the Compose card lands.
+            bg.setCornerRadius(dp(28));
             bg.setStroke(dp(1), 0xFF2A3038);
             card.setBackground(bg);
             card.setPadding(dp(20), dp(16), dp(20), dp(16));
+
+            // Calm 3dp countdown bar at the top (UI spec §4): drains over
+            // the untouched 10s window, refills on touch and then drains
+            // over the 60s touch deadline. Blue easing to amber, never a
+            // red flash.
+            CountdownBarView countdownBar = new CountdownBarView(service);
+            LinearLayout.LayoutParams barLp =
+                    new LinearLayout.LayoutParams(-1, Math.max(2, dp(3)));
+            barLp.bottomMargin = dp(12);
+            card.addView(countdownBar, barLp);
 
             TextView title = new TextView(service);
             title.setText(req.title);
@@ -1304,6 +1358,8 @@ final class FloatingUi {
             lp.gravity = Gravity.BOTTOM;
             lp.y = dp(12);
             boolean[] answered = {false};
+            long[] lastTouchAtMs = {0};
+            long[] lastRefillAtMs = {0};
             Runnable dismiss = () -> {
                 try {
                     wm.removeView(card);
@@ -1332,9 +1388,20 @@ final class FloatingUi {
             // 60s deadline on each touch (no total cap while they keep
             // touching). Terminal states dismiss the card via dismissUi.
             android.view.View.OnTouchListener touchMark = (v, ev) -> {
+                long now = System.currentTimeMillis();
                 if (!req.touched) {
                     req.touched = true;
                     countdown.setText(R.string.approval_countdown_held);
+                }
+                lastTouchAtMs[0] = now;
+                // Bar refills on touch, then drains over the fresh 60s
+                // deadline. Throttled: a finger resting/dragging on the
+                // card fires a stream of moves, each resetting the
+                // deadline, and restarting the refill each time would
+                // make the bar stutter at full.
+                if (now - lastRefillAtMs[0] > 300) {
+                    lastRefillAtMs[0] = now;
+                    countdownBar.refill();
                 }
                 // M2: each touch resets the policy 60s deadline.
                 if (req.onTouch != null) {
@@ -1350,17 +1417,29 @@ final class FloatingUi {
                 wm.addView(card, lp);
                 req.shownAtMs = System.currentTimeMillis();
                 card.animate().translationY(0).setDuration(220).start();
-                // Countdown to default-deny; stops on touch or answer.
+                // Countdown to default-deny. Untouched: bar + text drain
+                // over the 10s window. Touched: text switches to the held
+                // wording and the bar drains over the 60s deadline that
+                // each touch resets (mirrors the policy clock). Any
+                // terminal state sets answered and stops the tick; the
+                // card itself is removed by dismiss/dismissUi as before.
                 Runnable[] tick = new Runnable[1];
                 tick[0] = () -> {
                   try {
-                    if (answered[0] || req.touched) return;
-                    long leftMs = req.shownAtMs + ApprovalGate.CLICK_WINDOW_MS
-                            - System.currentTimeMillis();
-                    long secs = Math.max(0, (leftMs + 999) / 1000);
-                    countdown.setText(service.getString(
-                            R.string.approval_countdown, secs));
-                    if (leftMs > 0) ui.postDelayed(tick[0], 250);
+                    if (answered[0]) return;
+                    long now = System.currentTimeMillis();
+                    if (!req.touched) {
+                        long leftMs = req.shownAtMs + ApprovalGate.CLICK_WINDOW_MS - now;
+                        long secs = Math.max(0, (leftMs + 999) / 1000);
+                        countdown.setText(service.getString(
+                                R.string.approval_countdown, secs));
+                        countdownBar.setFraction(
+                                leftMs / (float) ApprovalGate.CLICK_WINDOW_MS);
+                    } else {
+                        long leftMs = lastTouchAtMs[0] + 60_000 - now;
+                        countdownBar.setFraction(leftMs / 60_000f);
+                    }
+                    ui.postDelayed(tick[0], 100);
                   } catch (Throwable e) {
                     Log.e(TAG, "approval countdown failed", e);
                   }
@@ -1377,6 +1456,85 @@ final class FloatingUi {
             done.accept("unavailable");
           }
         });
+    }
+
+    /**
+     * Approval-card countdown bar: a quiet track with a filled portion
+     * that drains as the deadline approaches, its colour easing from
+     * blue to amber (UI spec §4 — calm, no red, no flashing). Fraction
+     * is time remaining; refill() animates back to full on touch.
+     */
+    private static final class CountdownBarView extends View {
+        private static final int BLUE = 0xFF4C8DFF;
+        private static final int AMBER = 0xFFF0B072;
+        private static final int TRACK = 0xFF2A3038;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+        private float fraction = 1f;
+        private android.animation.ValueAnimator refillAnim;
+
+        CountdownBarView(Context ctx) {
+            super(ctx);
+        }
+
+        void setFraction(float f) {
+            // A running refill owns the fraction until it lands.
+            if (refillAnim != null && refillAnim.isRunning()) return;
+            float clamped = Math.max(0f, Math.min(1f, f));
+            if (Math.abs(clamped - fraction) < 0.001f) return;
+            fraction = clamped;
+            invalidate();
+        }
+
+        void refill() {
+            if (refillAnim != null) refillAnim.cancel();
+            refillAnim = android.animation.ValueAnimator.ofFloat(fraction, 1f);
+            refillAnim.setDuration(180);
+            refillAnim.addUpdateListener(a -> {
+                fraction = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            refillAnim.start();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (refillAnim != null) refillAnim.cancel();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w == 0 || h == 0) return;
+            float r = h / 2f;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(null);
+            paint.setColor(TRACK);
+            rect.set(0, 0, w, h);
+            canvas.drawRoundRect(rect, r, r, paint);
+            float fillW = w * fraction;
+            if (fillW <= 0) return;
+            // Blue at the leading edge easing to the urgency colour at
+            // the tip; the tip colour itself slides blue -> amber as
+            // time runs out.
+            int tip = lerpColor(BLUE, AMBER, 1f - fraction);
+            paint.setShader(new android.graphics.LinearGradient(
+                    0, 0, Math.max(fillW, 1f), 0, BLUE, tip,
+                    android.graphics.Shader.TileMode.CLAMP));
+            rect.set(0, 0, fillW, h);
+            canvas.drawRoundRect(rect, r, r, paint);
+            paint.setShader(null);
+        }
+
+        private static int lerpColor(int from, int to, float t) {
+            float k = Math.max(0f, Math.min(1f, t));
+            int r = (int) (((from >> 16) & 0xFF) + (((to >> 16) & 0xFF) - ((from >> 16) & 0xFF)) * k);
+            int g = (int) (((from >> 8) & 0xFF) + (((to >> 8) & 0xFF) - ((from >> 8) & 0xFF)) * k);
+            int b = (int) ((from & 0xFF) + ((to & 0xFF) - (from & 0xFF)) * k);
+            return 0xFF000000 | (r << 16) | (g << 8) | b;
+        }
     }
 
     private int dp(int v) {

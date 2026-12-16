@@ -7,7 +7,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
-import android.provider.Settings;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.service.notification.NotificationListenerService;
@@ -37,15 +36,9 @@ public class NotificationBridgeService extends NotificationListenerService {
      * but the service may not be rebound yet, so instance alone under-reports.
      */
     public static boolean isGranted(Context ctx) {
-        String enabled = Settings.Secure.getString(
-                ctx.getContentResolver(), "enabled_notification_listeners");
-        if (enabled == null || enabled.isEmpty()) return false;
-        ComponentName self = new ComponentName(ctx, NotificationBridgeService.class);
-        for (String flat : enabled.split(":")) {
-            ComponentName cn = ComponentName.unflattenFromString(flat);
-            if (self.equals(cn)) return true;
-        }
-        return false;
+        // Public API (minSdk 28) instead of parsing the
+        // enabled_notification_listeners secure setting by hand.
+        return DostHost.notificationAccessGranted(ctx);
     }
 
     /** Ask the system to (re)bind the listener when granted but not connected. */
