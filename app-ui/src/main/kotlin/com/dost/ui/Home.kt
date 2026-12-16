@@ -31,7 +31,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-private enum class HeroState { NOT_CONNECTED, IDLE, RUNNING, PAUSED }
+private enum class HeroState { NOT_CONNECTED, IDLE, CONNECTED, RUNNING, PAUSED }
 
 @Composable
 fun HomeScreen(
@@ -41,10 +41,15 @@ fun HomeScreen(
     onOpenSensitive: () -> Unit,
     onOpenActivityLog: () -> Unit,
 ) {
+    // Real connection state: a paired client holding a token (reported by
+    // tsfunnel) or an agent tool call this process. The configured node
+    // name alone says nothing — it is set before anyone pairs.
+    val agentConnected = state.clientCount > 0 || state.lastAgentCallAtMs > 0
     val hero = when {
         state.paused -> HeroState.PAUSED
         state.virtualRunning -> HeroState.RUNNING
-        state.hostname.isBlank() -> HeroState.NOT_CONNECTED
+        agentConnected -> HeroState.CONNECTED
+        state.mcpUrl.isBlank() && state.hostname.isBlank() -> HeroState.NOT_CONNECTED
         else -> HeroState.IDLE
     }
     Column(
@@ -85,6 +90,7 @@ private fun HeroCard(state: DostUiState, callbacks: DostCallbacks, hero: HeroSta
             HeroState.RUNNING -> MaterialTheme.colorScheme.primaryContainer
             HeroState.PAUSED -> MaterialTheme.colorScheme.surfaceContainerHighest
             HeroState.NOT_CONNECTED -> MaterialTheme.colorScheme.surfaceContainerLow
+            HeroState.CONNECTED -> MaterialTheme.colorScheme.surfaceContainer
             HeroState.IDLE -> MaterialTheme.colorScheme.surfaceContainer
         },
         animationSpec = tween(300),
@@ -93,6 +99,8 @@ private fun HeroCard(state: DostUiState, callbacks: DostCallbacks, hero: HeroSta
     val (title, body) = when (hero) {
         HeroState.NOT_CONNECTED -> "尚未连接" to ""
         HeroState.IDLE -> "等待 agent 连接" to ""
+        HeroState.CONNECTED -> "agent 已连接" to
+            state.clientNames.ifBlank { state.lastAgentName }
         HeroState.RUNNING -> "agent 正在虚拟屏上操作" to "双击悬浮球看预览 · 三击停止"
         HeroState.PAUSED -> "已暂停" to ""
     }
@@ -107,7 +115,8 @@ private fun HeroCard(state: DostUiState, callbacks: DostCallbacks, hero: HeroSta
             StatusDot(
                 when (hero) {
                     HeroState.RUNNING -> DostBrand.Approval
-                    HeroState.IDLE -> DostBrand.Healthy
+                    HeroState.CONNECTED -> DostBrand.Healthy
+                    HeroState.IDLE -> MaterialTheme.colorScheme.outline
                     HeroState.PAUSED -> warnColor()
                     HeroState.NOT_CONNECTED -> MaterialTheme.colorScheme.outline
                 },
@@ -152,7 +161,7 @@ private fun ConnectionCard(state: DostUiState, onOpenSettings: () -> Unit) {
     ) {
         Text("连接", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
-        if (state.hostname.isBlank() && state.pairingCode.isBlank()) {
+        if (state.mcpUrl.isBlank() && state.hostname.isBlank() && state.pairingCode.isBlank()) {
             BodyText("尚未配对")
             Spacer(Modifier.height(16.dp))
             PrimaryButton("去配对", onOpenSettings)
@@ -173,12 +182,26 @@ private fun ConnectionCard(state: DostUiState, onOpenSettings: () -> Unit) {
                     shape = RoundedCornerShape(percent = 50),
                 ) { Text("去配对") }
             }
-            if (state.hostname.isNotBlank()) {
+            // Actual live host (dost-N.<tailnet>.ts.net), not the
+            // configured node name.
+            val host = state.mcpUrl
+                .substringAfter("://", "")
+                .substringBefore("/")
+                .ifBlank { state.hostname }
+            if (host.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    state.hostname,
+                    host,
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (state.clientCount > 0 && state.clientNames.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "已连接：${state.clientNames}",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

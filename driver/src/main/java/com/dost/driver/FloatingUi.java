@@ -527,7 +527,7 @@ final class FloatingUi {
                 DostHost.setPaused(service, !Prefs.isPaused(service));
                 refreshBall();
             } else if (taps == 2) {
-                openPreview(currentDisplayId());
+                togglePreview();
                 refreshBall();
             }
             // 3+ never reaches here: triple tap fires on the third tap.
@@ -620,6 +620,21 @@ final class FloatingUi {
     void openPreview(int displayId) {
         PreviewWindow p = previews.computeIfAbsent(displayId, id -> new PreviewWindow(id));
         p.show();
+    }
+
+    /**
+     * Double-tap toggles the preview mini-window. With no virtual display
+     * running it does nothing at all — no empty window, no placeholder.
+     */
+    private void togglePreview() {
+        VirtualDisplayClient client = VirtualDisplayClient.get();
+        PreviewWindow p = previews.get(currentDisplayId());
+        if (p != null && p.isShown()) {
+            p.hide();
+            return;
+        }
+        if (!client.isAlive() || !client.wasDisplayRunning()) return;
+        openPreview(currentDisplayId());
     }
 
     // ------------------------------------------------------------------ icon
@@ -1192,13 +1207,16 @@ final class FloatingUi {
      * probe path agent clicks use, and forwarding pauses the agent first so
      * only one driver holds the display.
      */
+    /**
+     * Virtual-display preview as a plain mini-window: picture only, no
+     * header, buttons or status chrome. Double-tap the ball toggles it,
+     * long-press drags it, tap/swipe on the picture forwards to the
+     * virtual display (pausing the agent first: one driver at a time).
+     */
     final class PreviewWindow {
         private final int displayId;
-        private LinearLayout root;
+        private FrameLayout root;
         private ImageView frame;
-        private TextView title;
-        private TextView statusLine;
-        private View statusDot;
         private WindowManager.LayoutParams lp;
         private boolean shown;
         private long lastPollAt;
@@ -1207,7 +1225,6 @@ final class FloatingUi {
         private volatile int displayH = 2376;
         private volatile String foregroundPkg = "";
         private volatile boolean previewBlocked;
-        private long lastVisibleAt;
 
         PreviewWindow(int displayId) {
             this.displayId = displayId;
@@ -1244,125 +1261,49 @@ final class FloatingUi {
             if (root != null) root.setVisibility(suppress ? View.INVISIBLE : View.VISIBLE);
         }
 
+        boolean isShown() {
+            return shown;
+        }
+
         private void ensure() {
             if (root != null) return;
-            root = new LinearLayout(service);
-            root.setOrientation(LinearLayout.VERTICAL);
+            root = new FrameLayout(service);
+            // Borderless rounded picture: black backing, corners clipped.
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xF21C2026);
+            bg.setColor(Color.BLACK);
             bg.setCornerRadius(dp(16));
-            bg.setStroke(dp(1), 0xFF2A3038);
             root.setBackground(bg);
-            root.setPadding(dp(8), dp(6), dp(8), dp(8));
-
-            LinearLayout header = new LinearLayout(service);
-            header.setGravity(Gravity.CENTER_VERTICAL);
-            statusDot = new View(service);
-            GradientDrawable dot = new GradientDrawable();
-            dot.setShape(GradientDrawable.OVAL);
-            dot.setColor(0xFF3FB950);
-            statusDot.setBackground(dot);
-            header.addView(statusDot, new LinearLayout.LayoutParams(dp(8), dp(8)));
-            title = new TextView(service);
-            title.setTextColor(0xFFF1F3F5);
-            title.setTextSize(13);
-            title.setSingleLine(true);
-            LinearLayout.LayoutParams titleLp =
-                    new LinearLayout.LayoutParams(0, -2, 1f);
-            titleLp.leftMargin = dp(6);
-            header.addView(title, titleLp);
-            Button collapse = smallButton(service.getString(R.string.preview_collapse));
-            collapse.setOnClickListener(v -> hide());
-            header.addView(collapse);
-            header.setOnTouchListener(new DragTouch());
-            root.addView(header);
+            root.setClipToOutline(true);
+            root.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(16));
+                }
+            });
 
             frame = new ImageView(service);
-            frame.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            frame.setBackgroundColor(Color.BLACK);
-            LinearLayout.LayoutParams frameLp =
-                    new LinearLayout.LayoutParams(dp(180), dp(396));
-            frameLp.topMargin = dp(6);
-            root.addView(frame, frameLp);
+            frame.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            root.addView(frame, new FrameLayout.LayoutParams(-1, -1));
             frame.setOnTouchListener(new ForwardTouch());
 
-            statusLine = new TextView(service);
-            statusLine.setTextColor(0xFF9AA4B0);
-            statusLine.setTextSize(11);
-            statusLine.setSingleLine(true);
-            root.addView(statusLine);
-
-            LinearLayout buttons = new LinearLayout(service);
-            Button pause = smallButton(service.getString(R.string.preview_pause));
-            pause.setOnClickListener(v -> {
-                // Through DostHost so unpausing also recovers from estop.
-                DostHost.setPaused(service, !Prefs.isPaused(service));
-                refreshBall();
-            });
-            Button stop = smallButton(service.getString(R.string.preview_stop));
-            stop.setOnClickListener(v -> FloatingUi.this.bg.execute(() -> {
-                try {
-                    VirtualDisplayClient.get().stop();
-                    VirtualDisplayClient.get().noteDisplayStopped();
-                } catch (Exception ignored) {
-                }
-                hide();
-            }));
-            buttons.addView(pause, new LinearLayout.LayoutParams(0, -2, 1f));
-            buttons.addView(stop, new LinearLayout.LayoutParams(0, -2, 1f));
-            root.addView(buttons);
-
-            lp = overlayParams(dp(196), -2);
+            lp = overlayParams(dp(180), dp(396));
             lp.gravity = Gravity.TOP | Gravity.START;
             lp.x = dp(16);
             lp.y = dp(120);
         }
 
-        private Button smallButton(String text) {
-            Button b = new Button(service);
-            b.setText(text);
-            b.setTextSize(12);
-            b.setAllCaps(false);
-            b.setTextColor(0xFFF1F3F5);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFF262C34);
-            bg.setCornerRadius(dp(8));
-            b.setBackground(bg);
-            b.setMinHeight(dp(36));
-            b.setPadding(dp(10), 0, dp(10), 0);
-            return b;
-        }
-
-        private final class DragTouch implements View.OnTouchListener {
-            private float downX, downY;
-            private int startX, startY;
-
-            @Override
-            public boolean onTouch(View v, MotionEvent e) {
-                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    downX = e.getRawX();
-                    downY = e.getRawY();
-                    startX = lp.x;
-                    startY = lp.y;
-                    return true;
-                }
-                if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
-                    lp.x = startX + (int) (e.getRawX() - downX);
-                    lp.y = startY + (int) (e.getRawY() - downY);
-                    try {
-                        wm.updateViewLayout(root, lp);
-                    } catch (Exception ignored) {
-                    }
-                    return true;
-                }
-                return false;
-            }
-        }
-
-        /** Touch forwarding: user driving pauses the agent (one driver at a time). */
+        /**
+         * Picture touch: tap/swipe forwards to the virtual display (user
+         * driving pauses the agent — one driver at a time); long-press
+         * then drag moves the mini-window itself, like a normal small
+         * window. A drag that started as a window move never forwards.
+         */
         private final class ForwardTouch implements View.OnTouchListener {
             private float downX, downY;
+            private float downRawX, downRawY;
+            private int startLpX, startLpY;
             private long downAt;
+            private boolean draggingWindow;
 
             @Override
             public boolean onTouch(View v, MotionEvent e) {
@@ -1370,40 +1311,66 @@ final class FloatingUi {
                 float fy = e.getY() / Math.max(1, v.getHeight());
                 int x = (int) (fx * displayW);
                 int y = (int) (fy * displayH);
-                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    downX = e.getX();
-                    downY = e.getY();
-                    downAt = System.currentTimeMillis();
-                    if (!Prefs.isPaused(service)) BridgeService.setPaused(service, true);
-                    return true;
-                }
-                if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-                    float moved = Math.abs(e.getX() - downX) + Math.abs(e.getY() - downY);
-                    long held = System.currentTimeMillis() - downAt;
-                    if (previewBlocked) return true;
-                    bg.execute(() -> {
-                        try {
-                            VirtualDisplayClient client = VirtualDisplayClient.get();
-                            if (moved < dp(12) && held < 600) {
-                                JSONObject p = new JSONObject();
-                                p.put("x", x);
-                                p.put("y", y);
-                                client.request("tap", p, 10_000);
-                            } else {
-                                JSONObject p = new JSONObject();
-                                p.put("x1", (int) (downX / Math.max(1, v.getWidth()) * displayW));
-                                p.put("y1", (int) (downY / Math.max(1, v.getHeight()) * displayH));
-                                p.put("x2", x);
-                                p.put("y2", y);
-                                p.put("duration_ms", Math.max(80, Math.min(held, 2000)));
-                                client.request("swipe", p, 15_000);
-                            }
-                        } catch (Exception ignored) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getX();
+                        downY = e.getY();
+                        downRawX = e.getRawX();
+                        downRawY = e.getRawY();
+                        startLpX = lp.x;
+                        startLpY = lp.y;
+                        downAt = System.currentTimeMillis();
+                        draggingWindow = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (!draggingWindow
+                                && System.currentTimeMillis() - downAt >= 450
+                                && Math.abs(e.getX() - downX) + Math.abs(e.getY() - downY) < dp(12)) {
+                            draggingWindow = true;
                         }
-                    });
-                    return true;
+                        if (draggingWindow) {
+                            lp.x = startLpX + (int) (e.getRawX() - downRawX);
+                            lp.y = startLpY + (int) (e.getRawY() - downRawY);
+                            try {
+                                wm.updateViewLayout(root, lp);
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP: {
+                        if (draggingWindow) {
+                            draggingWindow = false;
+                            return true;
+                        }
+                        float moved = Math.abs(e.getX() - downX) + Math.abs(e.getY() - downY);
+                        long held = System.currentTimeMillis() - downAt;
+                        if (previewBlocked) return true;
+                        if (!Prefs.isPaused(service)) BridgeService.setPaused(service, true);
+                        bg.execute(() -> {
+                            try {
+                                VirtualDisplayClient client = VirtualDisplayClient.get();
+                                if (moved < dp(12) && held < 600) {
+                                    JSONObject p = new JSONObject();
+                                    p.put("x", x);
+                                    p.put("y", y);
+                                    client.request("tap", p, 10_000);
+                                } else if (moved >= dp(12)) {
+                                    JSONObject p = new JSONObject();
+                                    p.put("x1", (int) (downX / Math.max(1, v.getWidth()) * displayW));
+                                    p.put("y1", (int) (downY / Math.max(1, v.getHeight()) * displayH));
+                                    p.put("x2", x);
+                                    p.put("y2", y);
+                                    p.put("duration_ms", Math.max(80, Math.min(held, 2000)));
+                                    client.request("swipe", p, 15_000);
+                                }
+                            } catch (Exception ignored) {
+                            }
+                        });
+                        return true;
+                    }
+                    default:
+                        return true;
                 }
-                return true;
             }
         }
 
@@ -1426,11 +1393,9 @@ final class FloatingUi {
 
         private void pollOnce() {
             VirtualDisplayClient client = VirtualDisplayClient.get();
-            if (!client.isAlive()) {
-                ui.post(() -> {
-                    title.setText(service.getString(R.string.preview_not_running));
-                    frame.setImageBitmap(null);
-                });
+            if (!client.isAlive() || !client.wasDisplayRunning()) {
+                // Display stopped under the window: close, no placeholder.
+                hide();
                 return;
             }
             try {
@@ -1449,14 +1414,9 @@ final class FloatingUi {
                     }
                 }
                 previewBlocked = sensitive;
-                String appLabel = appLabel(foregroundPkg);
                 if (sensitive) {
-                    ui.post(() -> {
-                        frame.setImageBitmap(null);
-                        frame.setBackgroundColor(0xFF101216);
-                        title.setText(service.getString(R.string.preview_sensitive_blanked));
-                        statusLine.setText(lastActionLabel);
-                    });
+                    // Sensitive app on the virtual display: blank picture.
+                    ui.post(() -> frame.setImageBitmap(null));
                     return;
                 }
                 JSONObject params = new JSONObject();
@@ -1469,29 +1429,12 @@ final class FloatingUi {
                 Bitmap bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
                 ui.post(() -> {
                     if (bmp != null) frame.setImageBitmap(bmp);
-                    title.setText(appLabel.isEmpty()
-                            ? service.getString(R.string.preview_title) : appLabel);
-                    statusLine.setText(lastActionLabel);
-                    GradientDrawable dot = new GradientDrawable();
-                    dot.setShape(GradientDrawable.OVAL);
-                    dot.setColor(Prefs.isPaused(service) ? 0xFFC46A76 : 0xFF3FB950);
-                    statusDot.setBackground(dot);
                 });
             } catch (Exception ignored) {
-                // Next poll retries; a dead probe shows as not-running above.
+                // Next poll retries; a dead probe closes the window above.
             }
         }
 
-        private String appLabel(String pkg) {
-            if (pkg == null || pkg.isEmpty()) return "";
-            try {
-                return String.valueOf(service.getPackageManager()
-                        .getApplicationLabel(service.getPackageManager()
-                                .getApplicationInfo(pkg, 0)));
-            } catch (Exception e) {
-                return pkg;
-            }
-        }
     }
 
     // ----------------------------------------------------------- approval card

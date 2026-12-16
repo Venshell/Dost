@@ -712,7 +712,7 @@ private fun CompleteStep(state: DostUiState, callbacks: DostCallbacks) {
             PreferenceDivider()
             PreferenceRow(
                 "连接",
-                summary = state.hostname.ifBlank { "未配置" },
+                summary = state.mcpUrl.ifBlank { state.hostname }.ifBlank { "未配置" },
                 value = if (state.pairingCode.isBlank()) "未配对" else "配对码 ${groupedPairingCode(state.pairingCode)}",
             )
             PreferenceDivider()

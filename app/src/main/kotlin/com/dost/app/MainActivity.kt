@@ -124,6 +124,10 @@ class MainActivity : ComponentActivity() {
             batteryExempt = snap.batteryExempt,
             autostartHandled = snap.autostartHandled,
             bgPopupHandled = snap.bgPopupHandled,
+            clientCount = snap.clientCount,
+            clientNames = snap.clientNames ?: "",
+            lastAgentCallAtMs = snap.lastAgentCallAtMs,
+            lastAgentName = snap.lastAgentName ?: "",
             onboardingStep = prefs.getInt(KEY_ONBOARDING_STEP, 0),
             sensitiveModes = runCatching { DostHost.sensitiveModes(this) }.getOrDefault(emptyMap()),
             installedApps = installedApps,
@@ -228,8 +232,9 @@ class MainActivity : ComponentActivity() {
     )
 
     /**
-     * Real local round-trip: is the bridge service actually running, is a
-     * pairing code issued, and does the configured hostname resolve?
+     * Real local round-trip, judged on the actual MCP address and Funnel
+     * state — never the configured node name ("dost" alone is not a
+     * resolvable hostname; the live address is dost-N.<tailnet>.ts.net).
      * Reports exactly what was found; no fake celebration.
      */
     private fun testConnection(): String {
@@ -237,17 +242,26 @@ class MainActivity : ComponentActivity() {
             ?: return "无法读取本地状态"
         val lines = mutableListOf<String>()
         lines += if (snap.serviceRunning) "本地服务：运行中" else "本地服务：启动中…"
+        lines += if (snap.tsLoggedIn) "Tailscale：已登录" else "Tailscale：未登录"
+        val mcpUrl = snap.mcpUrl.orEmpty()
+        lines += if (mcpUrl.isNotBlank()) "地址：$mcpUrl" else "地址：未生成"
+        lines += when {
+            snap.funnelReady -> "Funnel：已就绪，证书已确认"
+            !snap.setupError.isNullOrBlank() -> "Funnel：未开启（需在 Tailscale 后台开启）"
+            snap.certProvisioning -> "Funnel：证书签发中，稍等几分钟"
+            else -> "Funnel：未就绪"
+        }
+        val host = runCatching { Uri.parse(mcpUrl).host }.getOrNull()
+        if (!host.isNullOrBlank()) {
+            val resolved = runCatching {
+                InetAddress.getByName(host).hostAddress
+            }.getOrNull()
+            lines += if (resolved != null) "$host 可解析" else "$host 无法解析"
+        }
         lines += if (!snap.pairingCode.isNullOrBlank()) {
             "配对码：${snap.pairingCode}"
         } else {
             "配对码：未生成"
-        }
-        val hostname = snap.hostname.orEmpty()
-        if (hostname.isNotBlank()) {
-            val resolved = runCatching {
-                InetAddress.getByName(hostname).hostAddress
-            }.getOrNull()
-            lines += if (resolved != null) "$hostname 可解析" else "$hostname 无法解析"
         }
         lines += if (snap.virtualRunning) "虚拟屏：运行中" else "虚拟屏：未运行"
         return lines.joinToString("\n")

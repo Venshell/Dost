@@ -118,6 +118,14 @@ final class GuardWiring {
     }
     static GuardWiring peek() { return instance; }
 
+    /** Last real agent tool call (wall clock ms), 0 while none this process. */
+    private static volatile long lastAgentCallAtMs;
+    private static volatile String lastAgentName = "";
+
+    static long lastAgentCallAtMs() { return lastAgentCallAtMs; }
+
+    static String lastAgentName() { return lastAgentName; }
+
     void attachUi(FloatingUi ui) { floatingUi = ui; }
     void detachUi(FloatingUi ui) { if (floatingUi == ui) floatingUi = null; }
     boolean hasPendingApproval() { return policy.hasPendingApproval(); }
@@ -136,6 +144,8 @@ final class GuardWiring {
                               String callerName, long leaseTtlMs) {
         String tool = LEGACY_TO_NEW.get(action);
         if (tool == null) return rpc.dispatch(action, params, deadline, callerName, leaseTtlMs);
+        lastAgentCallAtMs = System.currentTimeMillis();
+        if (callerName != null && !callerName.isEmpty()) lastAgentName = callerName;
         syncPolicyFromPrefs();
         Map<String, Object> args = jsonToMap(params);
         args.put("_caller_name", callerName);

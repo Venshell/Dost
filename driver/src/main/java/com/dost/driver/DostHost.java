@@ -89,6 +89,13 @@ public final class DostHost {
         /** Optional vendor rows already handled (see Prefs keys). */
         public boolean autostartHandled;
         public boolean bgPopupHandled;
+        /** Paired clients holding a token, as reported by tsfunnel; -1 unknown. */
+        public int clientCount = -1;
+        /** Those clients' display names, comma separated. */
+        public String clientNames = "";
+        /** Wall clock ms of the last agent tool call this process, 0 if none. */
+        public long lastAgentCallAtMs;
+        public String lastAgentName = "";
     }
 
     public static Snapshot snapshot(Context ctx) {
@@ -133,6 +140,10 @@ public final class DostHost {
         s.batteryExempt = KeepAlive.batteryExempt(app);
         s.autostartHandled = Prefs.optionalHandled(app, Prefs.KEY_OPT_AUTOSTART_DONE);
         s.bgPopupHandled = Prefs.optionalHandled(app, Prefs.KEY_OPT_BG_POPUP_DONE);
+        s.clientCount = bs.clientCount;
+        s.clientNames = bs.clientNames;
+        s.lastAgentCallAtMs = GuardWiring.lastAgentCallAtMs();
+        s.lastAgentName = GuardWiring.lastAgentName();
         return s;
     }
 

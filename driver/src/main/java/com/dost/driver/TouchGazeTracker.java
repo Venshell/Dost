@@ -139,8 +139,19 @@ final class TouchGazeTracker {
     /** Finds the touchscreen evdev node and its ABS_MT ranges. */
     private boolean discover() {
         try {
-            ShizukuShell.Result r = ShizukuShell.exec(ctx, "getevent -pl", 4000, 128 * 1024);
-            if (r.exitCode != 0 || r.stdout == null) return false;
+            // getevent -pl prints every device's info and then keeps
+            // streaming events — it never exits on its own. The exec
+            // therefore always ends by timeout with exitCode -1; the
+            // device info is already in stdout by then and must be
+            // parsed anyway. (Requiring exitCode 0 here silently killed
+            // discovery on device: no stream, no log, retry forever.)
+            ShizukuShell.Result r = ShizukuShell.exec(ctx, "getevent -pl", 1500, 256 * 1024);
+            if (r.stdout == null || !r.stdout.contains("add device")) {
+                Log.w(TAG, "touch gaze discovery: no device info (exit=" + r.exitCode
+                        + " timedOut=" + r.timedOut + " stderr="
+                        + (r.stderr == null ? "" : r.stderr.trim()) + ")");
+                return false;
+            }
             String path = null;
             int maxX = 0, maxY = 0;
             boolean direct = false;

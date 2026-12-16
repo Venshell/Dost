@@ -67,6 +67,12 @@ data class DostUiState(
     /** Optional vendor rows already handled; shown green, not hanging. */
     val autostartHandled: Boolean = false,
     val bgPopupHandled: Boolean = false,
+    /** Paired clients holding a token (tsfunnel-reported); -1 unknown. */
+    val clientCount: Int = -1,
+    val clientNames: String = "",
+    /** Wall clock ms of the last agent tool call; 0 while none. */
+    val lastAgentCallAtMs: Long = 0,
+    val lastAgentName: String = "",
     /** Persisted onboarding step so an interrupted setup resumes in place. */
     val onboardingStep: Int = 0,
     val sensitiveModes: Map<String, String> = emptyMap(),
