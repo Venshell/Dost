@@ -377,4 +377,7 @@
     <string name="shell_purpose_device_info">Check basic device info</string>
     <string name="shell_purpose_grant">Grant a permission to an app</string>
     <string name="shell_purpose_generic">Run a system command</string>
+    <string name="approval_reject_all">Reject all (%1$d)</string>
+    <string name="approval_reject_all_plain">Reject all</string>
+    <string name="ball_desc_estop">Dost emergency stop locked; tap to resume</string>
 </resources>

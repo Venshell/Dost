@@ -129,8 +129,8 @@ class PolicyEngineTest {
     @Test fun sensitiveTotalCapIncludesQueue() {
         val (triple, clock) = engine() // BALANCED: sensitive cards
         val (e, _, pres) = triple
-        val (t1, _) = async { e.execute(ToolCall("1", "dost_shell", mapOf("command" to "ls"))) }
-        val (t2, box2) = async { e.execute(ToolCall("2", "dost_shell", mapOf("command" to "ls"))) }
+        val (t1, _) = async { e.execute(ToolCall("1", "dost_shell", mapOf("command" to "pm clear com.example.app"))) }
+        val (t2, box2) = async { e.execute(ToolCall("2", "dost_shell", mapOf("command" to "pm clear com.example.app"))) }
         clock.now = 15_000; pres.touch() // head held; queued sensitive still caps at 20s from enqueue
         clock.now = 20_001; t2.join(3000)
         assertEquals(DostError.APPROVAL_TIMEOUT, errCode(box2[0]))
@@ -238,7 +238,7 @@ class PolicyEngineTest {
         run { val drv = FakeDriver(); drv.shell = false
             val (e, d, _) = engine(driver = drv, policy = ApprovalPolicy.AUTONOMOUS).first
             assertEquals(DostError.GUARD_UNAVAILABLE,
-                errCode(e.execute(ToolCall("1", "dost_shell", mapOf("command" to "ls")))))
+                errCode(e.execute(ToolCall("1", "dost_shell", mapOf("command" to "pm clear com.example.app")))))
             assertTrue(d.calls.isEmpty()) }
         // shell reading own prefs
         run { val (e, d, _) = engine(policy = ApprovalPolicy.AUTONOMOUS).first

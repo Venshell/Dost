@@ -125,6 +125,7 @@ class MainActivity : ComponentActivity() {
             approvalMode = snap.approvalMode ?: "delegate",
             approvalDetailLevel = snap.approvalDetailLevel ?: "detailed",
             paused = snap.paused,
+            estopLocked = snap.estopLocked,
             ballEnabled = snap.ballEnabled,
             ballAlways = snap.ballAlways,
             ballGaze = snap.ballGaze,
@@ -194,6 +195,10 @@ class MainActivity : ComponentActivity() {
         onSetupCompleted = { DostHost.setSetupCompleted(this, it); refresh() },
         onEmergencyStop = {
             DostHost.emergencyStop(this)
+            refresh()
+        },
+        onResumeEstop = {
+            DostHost.resumeFromEstop(this)
             refresh()
         },
         onSensitiveModeChange = { pkg, mode ->

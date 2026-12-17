@@ -145,14 +145,40 @@ interface UiStrings {
 
     String plural(PluralKey key, int quantity, Object... args);
 
-    /** English resources read from {@code res/values/strings.xml}, for plain-JVM tests. */
+    /**
+     * English resources for plain-JVM tests. On Android the compiled
+     * resources are the source ({@link AndroidStrings}); this path must
+     * never throw there — the old static initializer hunted for
+     * android-app/res on disk and crashed first launch
+     * (BridgeService.onCreate -> Alerts.pick). Lazy + fail-soft: a
+     * missing file yields key-name placeholders, not a crash.
+     */
     static UiStrings english() {
-        return XmlLoader.INSTANCE;
+        return XmlLoader.instance();
     }
 
     /** Loads a single Android {@code strings.xml} file on a plain JVM. */
     final class XmlLoader implements UiStrings {
-        static final UiStrings INSTANCE = load(locateDefaultXml());
+        private static volatile UiStrings instance;
+
+        static UiStrings instance() {
+            UiStrings local = instance;
+            if (local == null) {
+                synchronized (XmlLoader.class) {
+                    if (instance == null) {
+                        try {
+                            instance = load(locateDefaultXml());
+                        } catch (Throwable t) {
+                            instance = new XmlLoader(
+                                    new EnumMap<>(Key.class),
+                                    new EnumMap<>(PluralKey.class), null);
+                        }
+                    }
+                    local = instance;
+                }
+            }
+            return local;
+        }
 
         private final Map<Key, String> strings;
         private final Map<PluralKey, Map<String, String>> plurals;
@@ -222,6 +248,8 @@ interface UiStrings {
             String override = System.getProperty("dost.res.dir");
             if (override != null && !override.isEmpty()) return new File(override);
             for (String path : new String[] {
+                "driver/src/main/res",
+                "../driver/src/main/res",
                 "android-app/res",
                 "res",
                 "../android-app/res"
@@ -291,6 +319,7 @@ interface UiStrings {
         public String get(Key key, Object... args) {
             String pattern = strings.get(key);
             if (pattern == null && fallback != null) return fallback.get(key, args);
+            if (pattern == null) return key.xmlName;
             return args == null || args.length == 0 ? pattern : String.format(Locale.US, pattern, args);
         }
 
@@ -298,6 +327,7 @@ interface UiStrings {
         public String plural(PluralKey key, int quantity, Object... args) {
             Map<String, String> items = plurals.get(key);
             if (items == null && fallback != null) return fallback.plural(key, quantity, args);
+            if (items == null) return key.xmlName;
             String pattern = (quantity == 1 && items.containsKey("one")) ? items.get("one") : items.get("other");
             return args == null || args.length == 0 ? pattern : String.format(Locale.US, pattern, args);
         }

@@ -59,6 +59,7 @@ data class DostUiState(
     /** Shell approval-card detail: "simple" (purpose only) / "detailed" (purpose + statement). */
     val approvalDetailLevel: String = "detailed",
     val paused: Boolean = false,
+    val estopLocked: Boolean = false,
     val ballEnabled: Boolean = true,
     val ballAlways: Boolean = false,
     val ballGaze: Boolean = true,
@@ -142,6 +143,7 @@ class DostCallbacks(
     val onGenericShellChange: (Boolean) -> Unit = {},
     val onSetupCompleted: (Boolean) -> Unit = {},
     val onEmergencyStop: () -> Unit = {},
+    val onResumeEstop: () -> Unit = {},
     val onSensitiveModeChange: (packageName: String, mode: String) -> Unit = { _, _ -> },
     val onOnboardingStepChange: (Int) -> Unit = {},
     val onOpenAccessibilitySettings: () -> Unit = {},

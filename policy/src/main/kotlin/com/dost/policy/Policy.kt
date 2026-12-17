@@ -30,6 +30,9 @@ class PolicyEngine(
         const val VDISPLAY_TTL_MS = 180_000L
         const val DISCONNECT_RECLAIM_MS = 15_000L
         const val MAX_QUEUE = 5
+        const val CARD_RATE_LIMIT = 8
+        const val CARD_RATE_WINDOW_MS = 60_000L
+        const val CARD_COOLDOWN_MS = 60_000L
         const val ESTOP_COOLDOWN_MS = 3_000L
         private val SCREEN_TOOLS = setOf(
             "mobile_screenshot", "mobile_click", "mobile_type", "mobile_swipe",
@@ -82,6 +85,8 @@ class PolicyEngine(
         fun finish(r: ToolResult) { if (outcome == null) { outcome = r; latch.countDown() } }
     }
     private val queue = ArrayDeque<Pending>()
+    private val cardHistory = mutableMapOf<String, ArrayDeque<Long>>()
+    private val cardCooldownUntil = mutableMapOf<String, Long>()
 
     override fun policy() = current
     override fun guardState(): GuardState { tick(); return state }
@@ -211,12 +216,30 @@ class PolicyEngine(
             return err(DostError.GUARD_UNAVAILABLE, "Target app is on the forbidden sensitive list.")
         val mode = if (candidates.any { driver.sensitiveMode(it) == SensitiveMode.ALWAYS_ASK })
             SensitiveMode.ALWAYS_ASK else SensitiveMode.FOLLOW
+        // Shell classifier (fail-closed): hard-deny never runs; ALWAYS
+        // cards in every tier; CARD cards outside Autonomous; clear
+        // read-only / sdcard-local work is免卡 in Balanced/Autonomous.
+        val shellVerdict = if (call.tool == "dost_shell")
+            ShellClassifier.classify(call.args["command"]?.toString()) else null
+        if (shellVerdict?.verdict == ShellClassifier.Verdict.HARD_DENY) {
+            audit.record("shell_hard_denied", mapOf("reason" to shellVerdict.reason))
+            return err(DostError.SHELL_BLOCKED,
+                "Shell command hard-blocked (${shellVerdict.reason}). " +
+                "Destructive / control-chain-cutting commands never run via dost_shell; " +
+                "ask the user to do it themselves.")
+        }
         val sensitive = spec.sensitive || mode == SensitiveMode.ALWAYS_ASK ||
             candidates.any { driver.isSensitivePackage(it) } || isHighRiskIntent(call)
         val needsApproval = when {
             call.tool == "dost_ask" -> true
             mode == SensitiveMode.ALWAYS_ASK -> true
             isHighRiskIntent(call) -> true
+            shellVerdict != null -> when (shellVerdict.verdict) {
+                ShellClassifier.Verdict.ALWAYS_CARD -> true
+                ShellClassifier.Verdict.CARD -> current != ApprovalPolicy.AUTONOMOUS
+                ShellClassifier.Verdict.ALLOW -> current == ApprovalPolicy.STRICT
+                ShellClassifier.Verdict.HARD_DENY -> true // unreachable, returned above
+            }
             spec.risk == RiskLevel.READ && !sensitive -> false
             current == ApprovalPolicy.STRICT -> spec.risk != RiskLevel.READ || sensitive
             current == ApprovalPolicy.BALANCED -> sensitive
@@ -231,7 +254,7 @@ class PolicyEngine(
         }
         var carded = false
         if (needsApproval) {
-            val approval = awaitApproval(call, spec, sensitive, target)
+            val approval = awaitApproval(call, spec, sensitive, target, shellVerdict?.reason)
             if (approval != null) return approval
             carded = true
         }
@@ -337,8 +360,43 @@ class PolicyEngine(
         return null
     }
 
+    /**
+     * Anti card-bombing (user-set 2026-12-18): one card shown, queue
+     * capped at MAX_QUEUE, and per-agent rate limit with cooldown so a
+     * flood cannot bury the close/reject path or fatigue the user into
+     * approving. Returns an error when this card must not be shown.
+     */
+    private fun cardRateGate(caller: String): ToolResult? = lock.withLock {
+        val now = clock.nowMs()
+        val until = cardCooldownUntil[caller] ?: 0L
+        if (now < until) return@withLock err(DostError.PENDING_APPROVAL,
+            "Approval rate limit: too many cards from $caller; cooling down, nothing ran.")
+        val hist = cardHistory.getOrPut(caller) { ArrayDeque() }
+        while (hist.isNotEmpty() && now - hist.first() >= CARD_RATE_WINDOW_MS) hist.removeFirst()
+        if (hist.size >= CARD_RATE_LIMIT) {
+            cardCooldownUntil[caller] = now + CARD_COOLDOWN_MS
+            audit.record("approval_rate_limited", mapOf("caller" to caller))
+            return@withLock err(DostError.PENDING_APPROVAL,
+                "Approval rate limit: $CARD_RATE_LIMIT cards/min from $caller; cooling down, nothing ran.")
+        }
+        hist.addLast(now)
+        null
+    }
+
+    /** One-tap reject everything queued/showing (card UI + estop path). */
+    fun rejectAllApprovals(): Int {
+        val pres = presenter ?: return 0
+        val pending: List<Pending>
+        lock.withLock { pending = queue.toList() }
+        pending.forEach {
+            finishPending(it, err(DostError.USER_ABORTED, "User rejected all approvals; nothing ran."), pres)
+        }
+        if (pending.isNotEmpty()) audit.record("approval_reject_all", mapOf("count" to pending.size))
+        return pending.size
+    }
+
     /** Returns null when approved, otherwise the terminal error result. */
-    private fun awaitApproval(call: ToolCall, spec: ToolSpec, sensitive: Boolean, target: String?): ToolResult? {
+    private fun awaitApproval(call: ToolCall, spec: ToolSpec, sensitive: Boolean, target: String?, guardReason: String? = null): ToolResult? {
         val pres = presenter ?: return err(DostError.GUARD_UNAVAILABLE,
             "Approval required but no approval UI is available; nothing ran.")
         val now = clock.nowMs()
@@ -360,6 +418,7 @@ class PolicyEngine(
                 ?: call.args.filterKeys { !it.startsWith("_") }.entries
                     .joinToString("\n") { "${it.key}: ${it.value}" }.take(600),
             consequence = call.args["consequence"]?.toString()
+                ?: guardReason?.let { "Guard: $it. Approve only if this is what you asked for." }
                 ?: if (sensitive) "Sensitive action; approve only if this is what you asked for."
                    else "Approve to let the agent continue.",
             sourceLabel = call.args["source_label"]?.toString()
@@ -372,6 +431,8 @@ class PolicyEngine(
             // truncation instead of silently hiding the tail (S-H5).
             command = shellCommand?.take(4000),
         )
+        cardRateGate(call.args["_caller_name"]?.toString()?.takeIf { it.isNotBlank() }
+            ?: call.goal ?: "agent")?.let { return it }
         val pending = Pending(call, req, sensitive, now, askTimeoutMs)
         lock.withLock {
             if (state == GuardState.ESTOP_LOCKED)
@@ -505,6 +566,7 @@ class PolicyEngine(
         val spec = ToolSpec("dost_ask", risk, setOf(Tier.ACCESSIBILITY))
         val pres = presenter ?: return err(DostError.GUARD_UNAVAILABLE,
             "Approval required but no approval UI is available; nothing ran.")
+        cardRateGate("internal:$title")?.let { return it }
         val pending = Pending(call, ApprovalRequest(call.id, call.tool, title, detail, consequence,
             sourceLabel, risk = risk, purpose = purpose, command = command),
             sensitive = risk == RiskLevel.SENSITIVE,

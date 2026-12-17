@@ -36,7 +36,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-private enum class HeroState { NOT_CONNECTED, IDLE, CONNECTED, RUNNING, PAUSED }
+private enum class HeroState { NOT_CONNECTED, IDLE, CONNECTED, RUNNING, PAUSED, ESTOP }
 
 /**
  * Overview in the LSPosed shape (m3.19): one big status card, one info
@@ -57,6 +57,7 @@ fun HomeScreen(
     // name alone says nothing — it is set before anyone pairs.
     val agentConnected = state.clientCount > 0 || state.lastAgentCallAtMs > 0
     val hero = when {
+        state.estopLocked -> HeroState.ESTOP
         state.paused -> HeroState.PAUSED
         state.virtualRunning -> HeroState.RUNNING
         agentConnected -> HeroState.CONNECTED
@@ -94,6 +95,7 @@ private fun StatusCard(
         targetValue = when (hero) {
             HeroState.RUNNING -> MaterialTheme.colorScheme.primaryContainer
             HeroState.PAUSED -> MaterialTheme.colorScheme.surfaceContainerHighest
+            HeroState.ESTOP -> warnContainerColor()
             HeroState.NOT_CONNECTED -> MaterialTheme.colorScheme.surfaceContainerLow
             HeroState.CONNECTED -> MaterialTheme.colorScheme.surfaceContainer
             HeroState.IDLE -> MaterialTheme.colorScheme.surfaceContainer
@@ -107,8 +109,11 @@ private fun StatusCard(
         HeroState.CONNECTED -> stringResource(R.string.ui_agent_connected)
         HeroState.RUNNING -> stringResource(R.string.ui_agent_operating)
         HeroState.PAUSED -> stringResource(R.string.ui_paused)
+        HeroState.ESTOP -> stringResource(R.string.ui_estop_locked)
     }
-    val body = if (hero == HeroState.CONNECTED) {
+    val body = if (hero == HeroState.ESTOP) {
+        stringResource(R.string.ui_estop_body)
+    } else if (hero == HeroState.CONNECTED) {
         state.clientNames.ifBlank { state.lastAgentName }
     } else {
         ""
@@ -132,6 +137,7 @@ private fun StatusCard(
                     HeroState.CONNECTED -> DostBrand.Healthy
                     HeroState.IDLE -> MaterialTheme.colorScheme.outline
                     HeroState.PAUSED -> warnColor()
+                    HeroState.ESTOP -> warnColor()
                     HeroState.NOT_CONNECTED -> MaterialTheme.colorScheme.outline
                 },
             )
@@ -195,12 +201,19 @@ private fun StatusCard(
             }
             val (pauseInteraction, pausePress) = rememberPressScale()
             OutlinedButton(
-                onClick = { callbacks.onPausedChange(!state.paused) },
+                onClick = {
+                    if (state.estopLocked) callbacks.onResumeEstop()
+                    else callbacks.onPausedChange(!state.paused)
+                },
                 interactionSource = pauseInteraction,
                 modifier = Modifier.weight(1f).then(pausePress).heightIn(min = DostButtonHeight),
                 shape = DostButtonShape,
             ) {
-                Text(if (state.paused) stringResource(R.string.ui_resume) else stringResource(R.string.ui_pause))
+                Text(
+                    if (state.estopLocked) stringResource(R.string.ui_estop_resume)
+                    else if (state.paused) stringResource(R.string.ui_resume)
+                    else stringResource(R.string.ui_pause),
+                )
             }
         }
     }
@@ -336,12 +349,31 @@ private fun InfoCard(
         }
         if (state.tier >= 2) {
             PreferenceDivider()
-            PreferenceRow(
-                title = "Shizuku",
-                summary = if (state.shizukuEnabled) stringResource(R.string.ui_granted) else stringResource(R.string.ui_not_granted),
-                showChevron = !state.shizukuEnabled,
-                onClick = if (state.shizukuEnabled) null else callbacks.onOpenShizuku,
-            )
+            // Live binder state (snapshot polls 1 s): dead service reads
+            // grey with a one-tap relaunch; uid is always shown, and
+            // uid 0 states plainly that agents get root, not ADB shell.
+            when {
+                !state.shizukuBinderAlive -> PreferenceRow(
+                    title = "Shizuku",
+                    summary = stringResource(R.string.ui_shizuku_dead),
+                    showChevron = true,
+                    onClick = callbacks.onOpenShizuku,
+                )
+                !state.shizukuGranted -> PreferenceRow(
+                    title = "Shizuku",
+                    summary = stringResource(R.string.ui_shizuku_ungranted, state.shizukuUid),
+                    showChevron = true,
+                    onClick = callbacks.onRequestShizukuPermission,
+                )
+                state.shizukuUid == 0 -> PreferenceRow(
+                    title = "Shizuku",
+                    summary = stringResource(R.string.ui_shizuku_root),
+                )
+                else -> PreferenceRow(
+                    title = "Shizuku",
+                    summary = stringResource(R.string.ui_shizuku_shell, state.shizukuUid),
+                )
+            }
         }
         PreferenceDivider()
         PreferenceRow(stringResource(R.string.ui_sensitive_apps), showChevron = true, onClick = onOpenSensitive)

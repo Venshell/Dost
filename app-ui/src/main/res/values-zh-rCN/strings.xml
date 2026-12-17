@@ -237,4 +237,11 @@
     <string name="ui_ball_color_brown">棕色</string>
     <string name="ui_ball_color_yellow">黄色</string>
     <string name="ui_ball_caption">这个标记在各处的外观</string>
+    <string name="ui_estop_locked">急停锁定</string>
+    <string name="ui_estop_body">Agent 控制已冻结，准备好后恢复。</string>
+    <string name="ui_estop_resume">恢复</string>
+    <string name="ui_shizuku_dead">未运行，点按启动</string>
+    <string name="ui_shizuku_ungranted">运行中（uid %1$d），未授权，点按授权</string>
+    <string name="ui_shizuku_root">以 root 运行（uid 0），Agent 实际拿到 root，不是 ADB shell</string>
+    <string name="ui_shizuku_shell">以 shell 运行（uid %1$d）</string>
 </resources>

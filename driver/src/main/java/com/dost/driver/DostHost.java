@@ -37,6 +37,8 @@ public final class DostHost {
         /** Shell approval-card detail: "simple" (purpose only) | "detailed" (purpose + statement). */
         public String approvalDetailLevel;
         public boolean paused;
+        /** Emergency stop locked in policy; recovery is manual (resumeFromEstop). */
+        public boolean estopLocked;
         /** Floating ball master switch; off hides the ball entirely. */
         public boolean ballEnabled;
         /** Floating ball always shown vs active-only. */
@@ -130,6 +132,8 @@ public final class DostHost {
         s.approvalMode = Prefs.approvalMode(app);
         s.approvalDetailLevel = Prefs.approvalDetailLevel(app);
         s.paused = Prefs.isPaused(app);
+        GuardWiring wiring = GuardWiring.peek();
+        s.estopLocked = wiring != null && wiring.estopLocked();
         s.ballEnabled = Prefs.ballEnabled(app);
         s.ballAlways = Prefs.ballAlwaysShow(app);
         s.ballGaze = Prefs.ballGazeEnabled(app);
@@ -248,14 +252,27 @@ public final class DostHost {
      * locked until the next unpause or a fresh client session).
      */
     public static void setPaused(Context ctx, boolean paused) {
-        BridgeService.setPaused(ctx, paused);
-        if (!paused) {
-            GuardWiring wiring = GuardWiring.peek();
-            if (wiring != null) {
-                boolean resumed = wiring.policy.resume();
-                Log.i(TAG, "estop resume on unpause: " + resumed);
-            }
+        if (!paused && !resumeFromEstop(ctx)) {
+            // Inside the estop cooldown: stay paused rather than
+            // unpausing into a still-locked policy with no visible state.
+            Log.i(TAG, "unpause held: estop cooldown");
+            return;
         }
+        BridgeService.setPaused(ctx, paused);
+    }
+
+    /**
+     * Manual emergency-stop recovery (Home button / ball single tap).
+     * False while the 3 s cooldown runs; caller keeps the paused state
+     * and the UI keeps showing the locked banner with this entry point.
+     */
+    public static boolean resumeFromEstop(Context ctx) {
+        GuardWiring wiring = GuardWiring.peek();
+        if (wiring == null || !wiring.estopLocked()) return true;
+        boolean resumed = wiring.policy.resume();
+        Log.i(TAG, "estop manual resume: " + resumed);
+        if (resumed) BridgeService.setPaused(ctx, false);
+        return resumed;
     }
 
     public static void setBallEnabled(Context ctx, boolean enabled) {

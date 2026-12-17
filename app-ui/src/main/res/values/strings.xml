@@ -237,4 +237,11 @@
     <string name="ui_ball_color_brown">Brown</string>
     <string name="ui_ball_color_yellow">Yellow</string>
     <string name="ui_ball_caption">How this mark looks everywhere</string>
+    <string name="ui_estop_locked">Emergency stop locked</string>
+    <string name="ui_estop_body">Agent control is frozen. Resume when ready.</string>
+    <string name="ui_estop_resume">Resume</string>
+    <string name="ui_shizuku_dead">Not running — tap to start</string>
+    <string name="ui_shizuku_ungranted">Running (uid %1$d), not granted — tap to grant</string>
+    <string name="ui_shizuku_root">Running as root (uid 0) — agents get root, not ADB shell</string>
+    <string name="ui_shizuku_shell">Running as shell (uid %1$d)</string>
 </resources>

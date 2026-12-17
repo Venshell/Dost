@@ -12,8 +12,8 @@ android {
         applicationId = "com.dost.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.1.0-m3.29"
+        versionCode = 36
+        versionName = "0.1.0-m3.30"
     }
     buildFeatures { compose = true }
     packaging { jniLibs { useLegacyPackaging = true } }

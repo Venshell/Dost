@@ -68,6 +68,9 @@ final class ApprovalGate {
         volatile boolean touched;
         /** M2: every card touch, for the policy 60s-deadline reset. */
         volatile Runnable onTouch;
+        /** Cards queued incl. this one at present time; >1 shows reject-all. */
+        volatile int queueTotal = 1;
+        volatile Runnable onRejectAll;
         /** When the card became visible (0 while queued). */
         volatile long shownAtMs;
 

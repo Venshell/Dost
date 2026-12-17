@@ -369,4 +369,7 @@
     <string name="shell_purpose_device_info">查看设备基本信息</string>
     <string name="shell_purpose_grant">给应用授予权限</string>
     <string name="shell_purpose_generic">执行一条系统命令</string>
+    <string name="approval_reject_all">全部拒绝（%1$d）</string>
+    <string name="approval_reject_all_plain">全部拒绝</string>
+    <string name="ball_desc_estop">Dost 急停锁定，点按恢复</string>
 </resources>

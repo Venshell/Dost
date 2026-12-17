@@ -237,4 +237,11 @@
     <string name="ui_ball_color_brown">갈색</string>
     <string name="ui_ball_color_yellow">노란색</string>
     <string name="ui_ball_caption">이 표시가 곳곳에서 보이는 모습</string>
+    <string name="ui_estop_locked">긴급 정지 잠금</string>
+    <string name="ui_estop_body">에이전트 제어가 동결되었습니다. 준비되면 재개하세요.</string>
+    <string name="ui_estop_resume">재개</string>
+    <string name="ui_shizuku_dead">실행 중 아님 — 탭하여 시작</string>
+    <string name="ui_shizuku_ungranted">실행 중(uid %1$d), 미승인 — 탭하여 승인</string>
+    <string name="ui_shizuku_root">root로 실행 중(uid 0) — 에이전트가 root 권한을 받습니다</string>
+    <string name="ui_shizuku_shell">shell로 실행 중(uid %1$d)</string>
 </resources>

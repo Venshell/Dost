@@ -478,8 +478,14 @@ final class FloatingUi {
         // against the sampled background itself. State is carried by
         // the ball (expression/motion/dimming); only the small red
         // dot in full-approval mode remains.
-        ballDot.setFullMode(
-                Prefs.APPROVAL_FULL.equals(Prefs.approvalMode(service)));
+        GuardWiring wiring = GuardWiring.peek();
+        boolean estop = wiring != null && wiring.estopLocked();
+        ballDot.setFullMode(estop
+                || Prefs.APPROVAL_FULL.equals(Prefs.approvalMode(service)));
+        if (ballView != null) {
+            ballView.setContentDescription(service.getString(
+                    estop ? R.string.ball_desc_estop : R.string.ball_desc));
+        }
         int expr = expressionState();
         if (ballIcon != null) {
             boolean dimmed = expr == ExpressionBallView.STATE_PAUSED
@@ -1872,6 +1878,20 @@ final class FloatingUi {
             approveLp.leftMargin = dp(12);
             row.addView(approve, approveLp);
             card.addView(row);
+            // Anti card-bombing: with more cards queued, one tap rejects
+            // the whole queue; the entry is always on the visible card.
+            Button rejectAll = null;
+            if (req.onRejectAll != null) {
+                rejectAll = new Button(service);
+                rejectAll.setText(req.queueTotal > 1
+                        ? service.getString(R.string.approval_reject_all, req.queueTotal)
+                        : service.getString(R.string.approval_reject_all_plain));
+                rejectAll.setAllCaps(false);
+                LinearLayout.LayoutParams raLp =
+                        new LinearLayout.LayoutParams(-1, dp(48));
+                raLp.topMargin = dp(10);
+                card.addView(rejectAll, raLp);
+            }
 
             WindowManager.LayoutParams lp = overlayParams(-1, -2);
             lp.gravity = Gravity.BOTTOM;
@@ -1897,6 +1917,17 @@ final class FloatingUi {
                 dismiss.run();
                 done.accept("approved");
             });
+            if (rejectAll != null) {
+                rejectAll.setOnClickListener(v -> {
+                    if (answered[0]) return;
+                    answered[0] = true;
+                    dismiss.run();
+                    // Policy finishes every queued card as rejected,
+                    // this one included; done is not called twice
+                    // because finishPending is outcome-guarded.
+                    try { req.onRejectAll.run(); } catch (Throwable ignored) {}
+                });
+            }
             req.dismissUi = () -> ui.post(() -> {
                 if (!answered[0]) {
                     answered[0] = true;

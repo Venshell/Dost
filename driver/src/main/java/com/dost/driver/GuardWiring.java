@@ -135,6 +135,10 @@ final class GuardWiring {
     void attachUi(FloatingUi ui) { floatingUi = ui; }
     void detachUi(FloatingUi ui) { if (floatingUi == ui) floatingUi = null; }
     boolean hasPendingApproval() { return policy.hasPendingApproval(); }
+    boolean estopLocked() {
+        return policy.guardState() == com.dost.contract.GuardState.ESTOP_LOCKED;
+    }
+    int rejectAllApprovals() { return policy.rejectAllApprovals(); }
 
     /**
      * Prefs approval mode -> policy tier, all three branches. The old
@@ -234,6 +238,8 @@ final class GuardWiring {
                     : request.getCommand() != null
                             ? ShellPurpose.describe(ctx, request.getCommand()) : null;
             req.onTouch = () -> onTouched.invoke();
+            req.queueTotal = request.getQueueTotal();
+            req.onRejectAll = () -> rejectAllApprovals();
             synchronized (live) { live.put(request.getId(), req); }
             try {
                 ui.showApprovalCard(req, outcome -> {
