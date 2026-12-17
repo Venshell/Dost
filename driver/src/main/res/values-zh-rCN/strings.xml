@@ -296,12 +296,6 @@
 
     <!-- Floating ball / preview / approval (M1.5) -->
     <string name="ball_desc">Dost 悬浮球。点按暂停或恢复，长按接管。</string>
-    <string name="preview_title">虚拟屏</string>
-    <string name="preview_not_running">虚拟屏未运行</string>
-    <string name="preview_sensitive_blanked">已隐藏：敏感应用</string>
-    <string name="preview_collapse">收起</string>
-    <string name="preview_pause">暂停/恢复</string>
-    <string name="preview_stop">停止</string>
     <string name="approval_approve">批准</string>
     <string name="approval_reject">拒绝</string>
     <string name="approval_countdown">%1$d 秒内未触碰将默认拒绝</string>
@@ -336,7 +330,6 @@
     <string name="ball_alpha">透明度</string>
     <string name="ball_icon_saved">悬浮球图标已保存</string>
     <string name="ball_icon_failed">无法使用该图片（上限 2 MiB，PNG/JPEG/WebP/GIF）</string>
-    <string name="setup_step_tier_title">选择权限级别</string>
     <string name="relay_title">自定义转发</string>
     <string name="relay_desc">通过 WebSocket 主动连接你自己的转发服务器，不再只依赖 Tailscale Funnel。只是传输层：OAuth 配对、暂停与守卫不变。</string>
     <string name="relay_base_label">转发地址</string>

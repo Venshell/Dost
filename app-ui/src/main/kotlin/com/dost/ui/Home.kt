@@ -1,5 +1,7 @@
 package com.dost.ui
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -14,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -98,11 +102,11 @@ private fun StatusCard(
         label = "hero-color",
     )
     val title = when (hero) {
-        HeroState.NOT_CONNECTED -> "尚未连接"
-        HeroState.IDLE -> "等待 agent 连接"
-        HeroState.CONNECTED -> "agent 已连接"
-        HeroState.RUNNING -> "agent 正在虚拟屏上操作"
-        HeroState.PAUSED -> "已暂停"
+        HeroState.NOT_CONNECTED -> stringResource(R.string.ui_not_connected)
+        HeroState.IDLE -> stringResource(R.string.ui_waiting_agent)
+        HeroState.CONNECTED -> stringResource(R.string.ui_agent_connected)
+        HeroState.RUNNING -> stringResource(R.string.ui_agent_operating)
+        HeroState.PAUSED -> stringResource(R.string.ui_paused)
     }
     val body = if (hero == HeroState.CONNECTED) {
         state.clientNames.ifBlank { state.lastAgentName }
@@ -114,6 +118,11 @@ private fun StatusCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(container)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                RoundedCornerShape(24.dp),
+            )
             .padding(24.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,67 +147,81 @@ private fun StatusCard(
             )
         }
         Spacer(Modifier.height(20.dp))
-        InfoLine("版本", state.versionName.ifBlank { "—" })
-        InfoLine("权限级别", tierName(state.tier))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        InfoLine(stringResource(R.string.ui_version), state.versionName.ifBlank { "—" })
+        InfoLine(stringResource(R.string.ui_tier), tierName(state.tier))
+        // Same label/value grid as the lines above; the edit action sits
+        // in its own fixed column so values stay left-aligned.
+        Row(
+            Modifier.heightIn(min = DostButtonHeight),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                "授权档位",
+                stringResource(R.string.ui_approval_mode),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.width(InfoLabelWidth),
             )
             Text(
                 approvalName(state.approvalMode),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (state.approvalMode == "full") DostBrand.Danger
                 else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(12.dp))
+            val (adjustInteraction, adjustPress) = rememberPressScale()
             OutlinedButton(
                 onClick = onOpenSettings,
-                modifier = Modifier.heightIn(min = DostButtonHeight),
+                interactionSource = adjustInteraction,
+                modifier = adjustPress.width(88.dp).heightIn(min = DostButtonHeight),
                 shape = DostButtonShape,
-            ) { Text("调整") }
+            ) { Text(stringResource(R.string.ui_adjust)) }
         }
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // Stop is a calm dark-red tonal fill (warn palette), not bright
             // red outline on dark — same height/shape as Pause beside it.
+            val (stopInteraction, stopPress) = rememberPressScale()
             Button(
                 onClick = callbacks.onEmergencyStop,
-                modifier = Modifier.weight(1f).heightIn(min = DostButtonHeight),
+                interactionSource = stopInteraction,
+                modifier = Modifier.weight(1f).then(stopPress).heightIn(min = DostButtonHeight),
                 shape = DostButtonShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = warnContainerColor(),
                     contentColor = onWarnContainerColor(),
                 ),
             ) {
-                Text("停止", fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.ui_stop), fontWeight = FontWeight.SemiBold)
             }
+            val (pauseInteraction, pausePress) = rememberPressScale()
             OutlinedButton(
                 onClick = { callbacks.onPausedChange(!state.paused) },
-                modifier = Modifier.weight(1f).heightIn(min = DostButtonHeight),
+                interactionSource = pauseInteraction,
+                modifier = Modifier.weight(1f).then(pausePress).heightIn(min = DostButtonHeight),
                 shape = DostButtonShape,
             ) {
-                Text(if (state.paused) "恢复运行" else "暂停")
+                Text(if (state.paused) stringResource(R.string.ui_resume) else stringResource(R.string.ui_pause))
             }
         }
     }
 }
 
+/** Fixed label column: every value on the status card starts at one x. */
+private val InfoLabelWidth = 96.dp
+
 @Composable
 private fun InfoLine(label: String, value: String) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 32.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.width(InfoLabelWidth),
         )
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+        Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }
 
@@ -214,18 +237,18 @@ private fun InfoCard(
         // Connection
         if (state.mcpUrl.isBlank() && state.hostname.isBlank() && state.pairingCode.isBlank()) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                Text("连接", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.ui_connection), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
-                BodyText("尚未配对")
+                BodyText(stringResource(R.string.ui_not_paired))
                 Spacer(Modifier.height(12.dp))
-                PrimaryButton("去配对", onOpenSettings)
+                PrimaryButton(stringResource(R.string.ui_pair), onOpenSettings)
             }
         } else {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "配对码",
+                            stringResource(R.string.ui_pairing_code),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -236,11 +259,13 @@ private fun InfoCard(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                    val (pairInteraction, pairPress) = rememberPressScale()
                     OutlinedButton(
                         onClick = onOpenSettings,
-                        modifier = Modifier.heightIn(min = DostButtonHeight),
+                        interactionSource = pairInteraction,
+                        modifier = pairPress.width(104.dp).heightIn(min = DostButtonHeight),
                         shape = DostButtonShape,
-                    ) { Text("去配对") }
+                    ) { Text(stringResource(R.string.ui_pair)) }
                 }
                 // Actual live host (dost-N.<tailnet>.ts.net), not the
                 // configured node name.
@@ -260,7 +285,7 @@ private fun InfoCard(
                 if (state.clientCount > 0 && state.clientNames.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "已连接：${state.clientNames}",
+                        stringResource(R.string.ui_connected_names, state.clientNames),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -271,40 +296,40 @@ private fun InfoCard(
         }
         PreferenceDivider()
         PreferenceRow(
-            title = "agent 的屏幕",
-            summary = if (state.virtualRunning) "运行中" else "未运行",
+            title = stringResource(R.string.ui_agent_screen),
+            summary = if (state.virtualRunning) stringResource(R.string.ui_running) else stringResource(R.string.ui_not_running),
         )
         PreferenceDivider()
         // Notification listener three states; authorized-but-disconnected
         // is a dark-red warning, never healthy green.
         when (state.notificationState) {
-            2 -> PreferenceRow(title = "通知监听", summary = "已授权并已连接")
+            2 -> PreferenceRow(title = stringResource(R.string.ui_notification_listener), summary = stringResource(R.string.ui_granted_connected))
             1 -> WarnRow(
-                title = "通知监听已授权，但未连接",
+                title = stringResource(R.string.ui_notification_unbound),
                 onFix = callbacks.onOpenNotificationSettings,
             )
             else -> PreferenceRow(
-                title = "通知监听",
-                summary = "未授权",
+                title = stringResource(R.string.ui_notification_listener),
+                summary = stringResource(R.string.ui_not_granted),
                 showChevron = true,
                 onClick = callbacks.onOpenNotificationSettings,
             )
         }
         PreferenceDivider()
         if (state.accessibilityOn && state.accessibilityBound) {
-            PreferenceRow(title = "无障碍服务", summary = "已开启")
+            PreferenceRow(title = stringResource(R.string.ui_accessibility), summary = stringResource(R.string.ui_on))
         } else if (state.accessibilityOn) {
             // Granted but unbound (overlay install): ball/presenter are
             // down and writes fail closed. Tier 2/3 self-heals; the
             // settings toggle is the manual path.
             WarnRow(
-                title = "无障碍已授权，但未连接",
+                title = stringResource(R.string.ui_accessibility_unbound),
                 onFix = callbacks.onOpenAccessibilitySettings,
             )
         } else {
             PreferenceRow(
-                title = "无障碍服务",
-                summary = "未开启",
+                title = stringResource(R.string.ui_accessibility),
+                summary = stringResource(R.string.ui_not_on),
                 showChevron = true,
                 onClick = callbacks.onOpenAccessibilitySettings,
             )
@@ -313,13 +338,13 @@ private fun InfoCard(
             PreferenceDivider()
             PreferenceRow(
                 title = "Shizuku",
-                summary = if (state.shizukuEnabled) "已授权" else "未授权",
+                summary = if (state.shizukuEnabled) stringResource(R.string.ui_granted) else stringResource(R.string.ui_not_granted),
                 showChevron = !state.shizukuEnabled,
                 onClick = if (state.shizukuEnabled) null else callbacks.onOpenShizuku,
             )
         }
         PreferenceDivider()
-        PreferenceRow("敏感 App 名单", showChevron = true, onClick = onOpenSensitive)
+        PreferenceRow(stringResource(R.string.ui_sensitive_apps), showChevron = true, onClick = onOpenSensitive)
     }
 }
 
@@ -346,7 +371,7 @@ private fun WarnRow(title: String, onFix: () -> Unit) {
             onClick = onFix,
             modifier = Modifier.fillMaxWidth().heightIn(min = DostButtonHeight),
             shape = DostButtonShape,
-        ) { Text("去系统设置修复") }
+        ) { Text(stringResource(R.string.ui_fix_in_settings)) }
     }
 }
 
@@ -356,7 +381,7 @@ fun ActivityLogScreen(onBack: () -> Unit) {
         Modifier.fillMaxSize().padding(horizontal = ScreenPadding, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        ScreenHeader("活动日志", onBack)
+        ScreenHeader(stringResource(R.string.ui_activity_log), onBack)
         Box(
             Modifier
                 .fillMaxWidth()
@@ -365,8 +390,19 @@ fun ActivityLogScreen(onBack: () -> Unit) {
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
                 .padding(24.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("暂无日志", style = MaterialTheme.typography.titleMedium)
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    Modifier.size(56.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Lucide(LucideIcon.History, MaterialTheme.colorScheme.onSurfaceVariant, size = 26.dp)
+                }
+                Text(stringResource(R.string.ui_no_logs), style = MaterialTheme.typography.titleMedium)
             }
         }
     }

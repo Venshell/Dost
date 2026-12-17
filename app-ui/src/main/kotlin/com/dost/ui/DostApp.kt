@@ -1,5 +1,15 @@
 package com.dost.ui
 
+import androidx.compose.ui.res.stringResource
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -140,7 +151,7 @@ class DostCallbacks(
     val onPickBallImage: () -> Unit = {},
     val onOpenDefaultAssistantSettings: () -> Unit = {},
     /** Real round-trip check; returns honest result copy. Called off the main thread. */
-    val onTestConnection: () -> String = { "尚未接入测试连接。" },
+    val onTestConnection: () -> String = { "" },
     /** Dual-track rollback: open the legacy driver UI. */
     val onOpenLegacyUi: () -> Unit = {},
     /** In-app pairing dialog decision (no-overlay fallback). */
@@ -161,21 +172,18 @@ fun DostApp(state: DostUiState, callbacks: DostCallbacks) {
             if (state.pendingPairingName.isNotBlank()) {
                 AlertDialog(
                     onDismissRequest = { callbacks.onDecidePairing(false) },
-                    title = { Text("允许 ${state.pendingPairingName} 连接？") },
+                    title = { Text(stringResource(R.string.ui_pairing_title, state.pendingPairingName)) },
                     text = {
-                        Text(
-                            "${state.pendingPairingName} 请求配对这台手机。" +
-                                "批准后它拿到连接令牌，可通过 Dost 操作手机。"
-                        )
+Text(stringResource(R.string.ui_pairing_body, state.pendingPairingName))
                     },
                     confirmButton = {
                         TextButton(onClick = { callbacks.onDecidePairing(true) }) {
-                            Text("批准")
+                            Text(stringResource(R.string.ui_approve))
                         }
                     },
                     dismissButton = {
                         TextButton(onClick = { callbacks.onDecidePairing(false) }) {
-                            Text("拒绝")
+                            Text(stringResource(R.string.ui_reject))
                         }
                     },
                 )
@@ -187,7 +195,17 @@ fun DostApp(state: DostUiState, callbacks: DostCallbacks) {
                     var screen by rememberSaveable { mutableStateOf(DostScreen.HOME) }
                     Column(Modifier.fillMaxSize()) {
                         Box(Modifier.weight(1f)) {
-                            when (screen) {
+                          // Standard-tier transition: 250ms fade + 12dp rise,
+                          // ease-out, never blocking the dock.
+                          AnimatedContent(
+                            targetState = screen,
+                            transitionSpec = {
+                                (fadeIn(tween(250)) + slideInVertically(tween(250)) { it / 24 })
+                                    .togetherWith(fadeOut(tween(150)))
+                            },
+                            label = "screen",
+                          ) { current ->
+                            when (current) {
                                 DostScreen.HOME -> HomeScreen(
                                     state, callbacks,
                                     onOpenSettings = { screen = DostScreen.SETTINGS },
@@ -211,6 +229,7 @@ fun DostApp(state: DostUiState, callbacks: DostCallbacks) {
                                     onBack = { screen = DostScreen.HOME },
                                 )
                             }
+                          }
                         }
                         DostDock(
                             screen = screen,
@@ -259,19 +278,19 @@ private fun DostDock(screen: DostScreen, onSelect: (DostScreen) -> Unit) {
     ) {
         DockItem(
             icon = LucideIcon.House,
-            label = "概览",
+            label = stringResource(R.string.ui_overview),
             selected = screen == DostScreen.HOME,
             modifier = Modifier.weight(1f),
         ) { onSelect(DostScreen.HOME) }
         DockItem(
             icon = LucideIcon.History,
-            label = "活动日志",
+            label = stringResource(R.string.ui_activity_log),
             selected = screen == DostScreen.ACTIVITY_LOG,
             modifier = Modifier.weight(1f),
         ) { onSelect(DostScreen.ACTIVITY_LOG) }
         DockItem(
             icon = LucideIcon.SlidersHorizontal,
-            label = "设置",
+            label = stringResource(R.string.ui_settings),
             selected = settingsSelected,
             modifier = Modifier.weight(1f),
         ) { onSelect(DostScreen.SETTINGS) }
@@ -287,27 +306,39 @@ private fun DockItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val content = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val content by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(200), label = "dock-content",
+    )
+    val container by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceContainer,
+        animationSpec = tween(200), label = "dock-container",
+    )
+    val iconScale by animateFloatAsState(
+        if (selected) 1.08f else 1f, animationSpec = tween(200), label = "dock-icon",
+    )
+    val (interaction, press) = rememberPressScale()
     Column(
         modifier
             .testTag(if (selected) "dock__item--selected" else "dock__item")
             .clip(RoundedCornerShape(26.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.secondaryContainer
-                else MaterialTheme.colorScheme.surfaceContainer,
-            )
-            .clickable(role = Role.Tab) { onClick() }
+            .background(container)
+            .then(press)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Tab) { onClick() }
             .semantics { this.selected = selected }
             .heightIn(min = 52.dp)
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Lucide(icon, content, modifier = Modifier.testTag("dock__icon"), size = 22.dp)
+        Lucide(
+            icon, content,
+            modifier = Modifier.testTag("dock__icon")
+                .graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+            size = 22.dp,
+        )
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
@@ -319,20 +350,23 @@ private fun DockItem(
 }
 
 /** Human names; protocol terms stay in secondary copy only. */
+@Composable
 internal fun tierName(tier: Int): String = when (tier) {
-    1 -> "一级 · 无障碍"
-    2 -> "二级 · Shizuku"
-    3 -> "三级 · Root"
-    else -> "一级 · 无障碍"
+    1 -> stringResource(R.string.ui_tier1)
+    2 -> stringResource(R.string.ui_tier2)
+    3 -> stringResource(R.string.ui_tier3)
+    else -> stringResource(R.string.ui_tier1)
 }
 
+@Composable
 internal fun approvalDetailName(level: String): String =
-    if (level == "simple") "简单" else "详细"
+    if (level == "simple") stringResource(R.string.ui_detail_simple) else stringResource(R.string.ui_detail_detailed)
 
+@Composable
 internal fun approvalName(mode: String): String = when (mode) {
-    "ask" -> "严格 Strict"
-    "full" -> "全自动 Autonomous"
-    else -> "均衡 Balanced"
+    "ask" -> stringResource(R.string.ui_mode_strict)
+    "full" -> stringResource(R.string.ui_mode_full)
+    else -> stringResource(R.string.ui_mode_balanced)
 }
 
 /** Strictness rank for "loosening needs confirmation" checks. */

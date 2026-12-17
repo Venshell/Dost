@@ -1,5 +1,7 @@
 package com.dost.ui
 
+import androidx.compose.ui.res.stringResource
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -65,9 +68,17 @@ fun ApprovalCard(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 24.dp, vertical = 12.dp),
     ) {
+        // Sheet grabber: this card rises from the bottom edge.
+        Box(
+            Modifier.align(Alignment.CenterHorizontally)
+                .size(width = 36.dp, height = 4.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        )
+        Spacer(Modifier.height(16.dp))
         LinearProgressIndicator(
             progress = { fraction },
             modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
@@ -77,7 +88,7 @@ fun ApprovalCard(
         Spacer(Modifier.height(20.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Badge(
-                "需要你的授权",
+                stringResource(R.string.ui_needs_approval),
                 MaterialTheme.colorScheme.primaryContainer,
                 MaterialTheme.colorScheme.onPrimaryContainer,
             )
@@ -93,45 +104,71 @@ fun ApprovalCard(
         Spacer(Modifier.height(16.dp))
         // Final purpose first: why, before what.
         Text(purpose, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(16.dp))
+        // Source / target on one aligned label grid, then the concrete
+        // action as its own block — read in order, no run-on line.
+        CardFact(stringResource(R.string.ui_source), sourceScreen)
+        CardFact(stringResource(R.string.ui_target_app), targetApp)
         Spacer(Modifier.height(12.dp))
-        Text(
-            "来源：$sourceScreen · 目标应用：$targetApp",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(action, style = MaterialTheme.typography.bodyMedium)
-        if (consequence != null) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                consequence,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(action, style = MaterialTheme.typography.bodyMedium)
+            if (consequence != null) {
+                Text(
+                    consequence,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = warnColor(),
+                )
+            }
         }
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val (rejectInteraction, rejectPress) = rememberPressScale()
             OutlinedButton(
                 onClick = onReject,
                 enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = DostButtonHeight),
+                interactionSource = rejectInteraction,
+                modifier = Modifier.weight(1f).then(rejectPress).heightIn(min = DostButtonHeight),
                 shape = DostButtonShape,
             ) {
-                Text("拒绝", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.ui_reject), style = MaterialTheme.typography.labelLarge)
             }
+            val (allowInteraction, allowPress) = rememberPressScale()
             Button(
                 onClick = onAllow,
                 enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = DostButtonHeight),
+                interactionSource = allowInteraction,
+                modifier = Modifier.weight(1f).then(allowPress).heightIn(min = DostButtonHeight),
                 shape = DostButtonShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = DostBrand.Approval,
                     contentColor = Color.White,
                 ),
             ) {
-                Text("允许这一次", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.ui_allow_once), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+@Composable
+private fun CardFact(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 28.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(80.dp),
+        )
+        Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }
 
@@ -140,6 +177,9 @@ fun ApprovalCard(
 fun ApprovalPreviewScreen(onBack: () -> Unit) {
     var remaining by remember { mutableFloatStateOf(1f) }
     var result by remember { mutableStateOf<String?>(null) }
+    val timedOutText = stringResource(R.string.ui_timed_out)
+    val allowedText = stringResource(R.string.ui_allowed_once)
+    val rejectedText = stringResource(R.string.ui_rejected)
     LaunchedEffect(result) {
         if (result == null) {
             remaining = 1f
@@ -147,37 +187,37 @@ fun ApprovalPreviewScreen(onBack: () -> Unit) {
                 delay(100)
                 remaining = (remaining - 0.01f).coerceAtLeast(0f)
             }
-            if (result == null) result = "已超时，默认拒绝"
+            if (result == null) result = timedOutText
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = ScreenPadding, vertical = 16.dp)) {
-        ScreenHeader("授权卡预览", onBack)
+        ScreenHeader(stringResource(R.string.ui_approval_preview), onBack)
         Spacer(Modifier.weight(1f))
         if (result != null) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(16.dp),
+                    .padding(20.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(result!!, style = MaterialTheme.typography.bodyLarge)
-                    PrimaryButton("再看一次", onClick = { result = null })
+                    PrimaryButton(stringResource(R.string.ui_watch_again), onClick = { result = null })
                 }
             }
             Spacer(Modifier.height(16.dp))
         } else {
             ApprovalCard(
-                purpose = "帮你把会议纪要发给同事",
-                sourceScreen = "虚拟屏",
-                targetApp = "微信",
-                action = "点击「发送」按钮，发送一条文字消息",
-                consequence = "消息发出后对方可见，无法撤回（2 分钟内可在微信内撤回）。",
+                purpose = stringResource(R.string.ui_preview_purpose),
+                sourceScreen = stringResource(R.string.ui_virtual_display),
+                targetApp = stringResource(R.string.ui_preview_app),
+                action = stringResource(R.string.ui_preview_action),
+                consequence = stringResource(R.string.ui_sent_visible),
                 remainingFraction = remaining,
-                queueText = "第 1 个，共 1 个",
-                onAllow = { result = "已允许这一次" },
-                onReject = { result = "已拒绝" },
+                queueText = stringResource(R.string.ui_preview_queue),
+                onAllow = { result = allowedText },
+                onReject = { result = rejectedText },
             )
             Spacer(Modifier.height(16.dp))
         }

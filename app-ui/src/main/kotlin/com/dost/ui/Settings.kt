@@ -1,6 +1,11 @@
 package com.dost.ui
 
+import androidx.compose.ui.res.stringResource
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,19 +67,19 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = ScreenPadding, vertical = 16.dp),
     ) {
-        ScreenHeader("设置", onBack)
+        ScreenHeader(stringResource(R.string.ui_settings), onBack)
 
-        SectionTitle("权限与授权")
+        SectionTitle(stringResource(R.string.ui_section_permissions))
         PreferenceGroup {
             PreferenceRow(
-                title = "权限级别",
+                title = stringResource(R.string.ui_tier),
                 value = tierName(state.tier),
                 showChevron = true,
                 onClick = { tierDialog = true },
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "授权档位",
+                title = stringResource(R.string.ui_approval_mode),
                 value = approvalName(state.approvalMode),
                 titleColor = if (state.approvalMode == "full") DostBrand.Danger
                 else MaterialTheme.colorScheme.onSurface,
@@ -83,15 +88,15 @@ fun SettingsScreen(
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "命令授权卡详细程度",
-                summary = if (state.approvalDetailLevel == "simple") "只有目的" else "目的 + 命令语句",
+                title = stringResource(R.string.ui_detail_title),
+                summary = if (state.approvalDetailLevel == "simple") stringResource(R.string.ui_detail_simple_summary) else stringResource(R.string.ui_detail_detailed_summary),
                 value = approvalDetailName(state.approvalDetailLevel),
                 showChevron = true,
                 onClick = { detailDialog = true },
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "通用命令执行",
+                title = stringResource(R.string.ui_generic_shell),
                 checked = state.genericShell,
                 onCheckedChange = { want ->
                     if (want) shellDialog = true else callbacks.onGenericShellChange(false)
@@ -99,141 +104,148 @@ fun SettingsScreen(
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "敏感 App 名单",
+                title = stringResource(R.string.ui_sensitive_apps),
                 showChevron = true,
                 onClick = onOpenSensitive,
             )
         }
 
-        SectionTitle("监督与显示")
+        SectionTitle(stringResource(R.string.ui_section_supervision))
         PreferenceGroup {
             PreferenceRow(
-                title = "悬浮球",
+                title = stringResource(R.string.ui_ball),
                 summary = when {
-                    !state.ballEnabled -> "已关闭"
-                    state.ballAlways -> "一直显示"
-                    else -> "agent 工作时显示"
+                    !state.ballEnabled -> stringResource(R.string.ui_off)
+                    state.ballAlways -> stringResource(R.string.ui_always_shown)
+                    else -> stringResource(R.string.ui_ball_when_working)
                 },
                 checked = state.ballEnabled,
                 onCheckedChange = callbacks.onBallEnabledChange,
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "悬浮球常显",
+                title = stringResource(R.string.ui_ball_always),
                 checked = state.ballAlways,
                 onCheckedChange = callbacks.onBallAlwaysChange,
                 enabled = state.ballEnabled,
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "悬浮球自由移动",
-                summary = "松手停在原地，不自动贴边",
+                title = stringResource(R.string.ui_ball_free_move),
+                summary = stringResource(R.string.ui_ball_free_move_desc),
                 checked = state.ballFreeMove,
                 onCheckedChange = callbacks.onBallFreeMoveChange,
                 enabled = state.ballEnabled,
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "视线跟随",
+                title = stringResource(R.string.ui_ball_image),
+                summary = stringResource(R.string.ui_ball_image_summary),
+                showChevron = true,
+                onClick = callbacks.onPickBallImage,
+            )
+            PreferenceDivider()
+            PreferenceRow(
+                title = stringResource(R.string.ui_ball_gaze),
                 checked = state.ballGaze,
                 onCheckedChange = callbacks.onBallGazeChange,
                 enabled = state.ballEnabled,
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "操控跑马灯",
+                title = stringResource(R.string.ui_marquee),
                 checked = state.showOverlay,
                 onCheckedChange = callbacks.onShowOverlayChange,
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "新版悬浮层（双轨）",
+                title = stringResource(R.string.ui_compose_overlay),
                 checked = state.useComposeOverlay,
                 onCheckedChange = callbacks.onUseComposeOverlayChange,
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "授权卡预览",
+                title = stringResource(R.string.ui_approval_preview),
                 showChevron = true,
                 onClick = onOpenApprovalPreview,
             )
         }
 
-        SectionTitle("连接与配对")
+        SectionTitle(stringResource(R.string.ui_section_connection))
         PreferenceGroup {
             PreferenceRow(
-                title = "配对码",
+                title = stringResource(R.string.ui_pairing_code),
                 value = groupedPairingCode(state.pairingCode),
             )
             if (state.hostname.isNotBlank()) {
                 PreferenceDivider()
-                PreferenceRow(title = "连接地址", summary = state.hostname)
+                PreferenceRow(title = stringResource(R.string.ui_connection_address), summary = state.hostname)
             }
             PreferenceDivider()
             PreferenceRow(
-                title = "通知监听",
+                title = stringResource(R.string.ui_notification_listener),
                 summary = when (state.notificationState) {
-                    2 -> "已授权并已连接"
-                    1 -> "已授权未连接"
-                    else -> "未授权"
+                    2 -> stringResource(R.string.ui_granted_connected)
+                    1 -> stringResource(R.string.ui_granted_unconnected)
+                    else -> stringResource(R.string.ui_not_granted)
                 },
                 showChevron = true,
                 onClick = callbacks.onOpenNotificationSettings,
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "无障碍服务",
-                summary = if (state.accessibilityOn) "已开启" else "未开启",
+                title = stringResource(R.string.ui_accessibility),
+                summary = if (state.accessibilityOn) stringResource(R.string.ui_on) else stringResource(R.string.ui_not_on),
                 showChevron = true,
                 onClick = callbacks.onOpenAccessibilitySettings,
             )
         }
 
-        SectionTitle("后台运行")
+        SectionTitle(stringResource(R.string.ui_background))
         PreferenceGroup {
             PreferenceRow(
-                title = "电池优化白名单",
-                summary = if (state.batteryExempt) "已开启" else "未开启",
+                title = stringResource(R.string.ui_battery_whitelist),
+                summary = if (state.batteryExempt) stringResource(R.string.ui_on) else stringResource(R.string.ui_not_on),
                 showChevron = !state.batteryExempt,
                 onClick = if (state.batteryExempt) null else callbacks.onRequestBatteryExemption,
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "自启动 / 后台运行",
+                title = stringResource(R.string.ui_autostart),
                 showChevron = true,
                 onClick = callbacks.onOpenBackgroundSettings,
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "后台弹出界面",
+                title = stringResource(R.string.ui_bg_popup),
                 showChevron = true,
                 onClick = callbacks.onOpenBackgroundSettings,
             )
         }
 
-        SectionTitle("关于")
+        SectionTitle(stringResource(R.string.ui_about))
         PreferenceGroup {
             Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
                 DostFace(size = 72.dp)
             }
             PreferenceDivider()
             PreferenceRow(
-                title = "版本",
-                value = state.versionName.ifBlank { "0.1.0-m3.2" },
+                title = stringResource(R.string.ui_version),
+                value = state.versionName.ifBlank { "—" },
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "开源许可证",
+                title = stringResource(R.string.ui_license),
                 summary = "MIT License",
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "致谢",
-                summary = "DroidPod 上游",
+                title = stringResource(R.string.ui_credits),
+                summary = stringResource(R.string.ui_credits_upstream),
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "重新运行设置向导",
+                title = stringResource(R.string.ui_rerun_setup),
                 showChevron = true,
                 onClick = {
                     callbacks.onOnboardingStepChange(0)
@@ -242,7 +254,7 @@ fun SettingsScreen(
             )
             PreferenceDivider()
             PreferenceRow(
-                title = "打开旧版界面",
+                title = stringResource(R.string.ui_open_legacy),
                 showChevron = true,
                 onClick = callbacks.onOpenLegacyUi,
             )
@@ -295,19 +307,19 @@ fun SettingsScreen(
 private fun TierDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("权限级别") },
+        title = { Text(stringResource(R.string.ui_tier)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 listOf(
-                    1 to "一级 · 无障碍 — 零额外权限，风险最低",
-                    2 to "二级 · Shizuku — 虚拟屏与悬浮窗增强（推荐）",
-                    3 to "三级 · Root — 最高权限，风险最高",
+                    1 to stringResource(R.string.ui_tier1_long),
+                    2 to stringResource(R.string.ui_tier2_long),
+                    3 to stringResource(R.string.ui_tier3_long),
                 ).forEach { (tier, label) ->
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(
                                 if (tier == current) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -331,7 +343,7 @@ private fun TierDialog(current: Int, onDismiss: () -> Unit, onPick: (Int) -> Uni
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) } },
     )
 }
 
@@ -342,20 +354,20 @@ private fun ApprovalModeDialog(state: DostUiState, onDismiss: () -> Unit, onPick
     var acknowledged by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("授权档位") },
+        title = { Text(stringResource(R.string.ui_approval_mode)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 listOf(
-                    Triple("ask", "严格 Strict", "所有写操作都先问你"),
-                    Triple("delegate", "均衡 Balanced", "只拦截敏感操作（默认）"),
-                    Triple("full", "全自动 Autonomous", "全部放行，不再逐次询问"),
+                    Triple("ask", stringResource(R.string.ui_mode_strict), stringResource(R.string.ui_mode_strict_desc)),
+                    Triple("delegate", stringResource(R.string.ui_mode_balanced), stringResource(R.string.ui_mode_balanced_desc_default)),
+                    Triple("full", stringResource(R.string.ui_mode_full), stringResource(R.string.ui_mode_full_desc)),
                 ).forEach { (mode, label, desc) ->
                     val isCurrent = state.approvalMode == mode
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(
                                 when {
                                     isCurrent && mode == "full" -> MaterialTheme.colorScheme.errorContainer
@@ -392,10 +404,10 @@ private fun ApprovalModeDialog(state: DostUiState, onDismiss: () -> Unit, onPick
                 if (pendingLoosen != null) {
                     Text(
                         if (pendingLoosen == "full") {
-                            "agent 的敏感操作将不再逐次询问。" +
-                                if (state.tier == 3) "当前是三级 Root，后果更严重。" else ""
+                            stringResource(R.string.ui_full_warning) +
+                                if (state.tier == 3) stringResource(R.string.ui_full_root_warning) else ""
                         } else {
-                            "放宽后，部分操作将不再逐次询问。"
+                            stringResource(R.string.ui_loosen_warning)
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (pendingLoosen == "full") DostBrand.Danger
@@ -403,12 +415,15 @@ private fun ApprovalModeDialog(state: DostUiState, onDismiss: () -> Unit, onPick
                     )
                     if (pendingLoosen == "full") {
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Checkbox) { acknowledged = !acknowledged }
+                                .padding(end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked = acknowledged, onCheckedChange = { acknowledged = it })
+                            Checkbox(checked = acknowledged, onCheckedChange = null)
                             Text(
-                                "我已知晓全自动运行的风险，并熟悉三击悬浮球急停",
+                                stringResource(R.string.ui_full_ack),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
@@ -423,14 +438,14 @@ private fun ApprovalModeDialog(state: DostUiState, onDismiss: () -> Unit, onPick
                     onClick = { onPick(pendingLoosen!!) },
                 ) {
                     Text(
-                        "确认放宽",
+                        stringResource(R.string.ui_confirm_loosen),
                         color = if (pendingLoosen == "full") DostBrand.Danger
                         else MaterialTheme.colorScheme.primary,
                     )
                 }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) } },
     )
 }
 
@@ -439,19 +454,19 @@ private fun ApprovalModeDialog(state: DostUiState, onDismiss: () -> Unit, onPick
 private fun ApprovalDetailDialog(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("命令授权卡详细程度") },
+        title = { Text(stringResource(R.string.ui_detail_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 listOf(
-                    Triple("simple", "简单", "只有目的，如「卸载某个应用」"),
-                    Triple("detailed", "详细", "目的 + 命令语句原文"),
+                    Triple("simple", stringResource(R.string.ui_detail_simple), stringResource(R.string.ui_detail_simple_desc)),
+                    Triple("detailed", stringResource(R.string.ui_detail_detailed), stringResource(R.string.ui_detail_detailed_desc)),
                 ).forEach { (level, label, desc) ->
                     val isCurrent = current == level
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(
                                 if (isCurrent) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceContainerLow,
@@ -473,7 +488,7 @@ private fun ApprovalDetailDialog(current: String, onDismiss: () -> Unit, onPick:
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) } },
     )
 }
 
@@ -489,24 +504,22 @@ private fun GenericShellDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("开启通用命令执行？") },
+        title = { Text(stringResource(R.string.ui_enable_shell_title)) },
         text = {
             Text(
-                "开启后，agent 可执行任意 shell 命令。守卫会拦截读取 Dost 自身数据、" +
-                    "禁止操作 Dost 自身，急停永远生效；但这只是纵深防御——" +
-                    "root 档下 shell 等于全机权限，黑名单拦不住所有写法。关闭即时生效。",
+stringResource(R.string.ui_shell_dialog_body),
                 style = MaterialTheme.typography.bodyMedium,
             )
         },
         confirmButton = {
             TextButton(enabled = countdown == 0, onClick = onConfirm) {
                 Text(
-                    if (countdown > 0) "确认开启（$countdown）" else "确认开启",
+                    if (countdown > 0) stringResource(R.string.ui_confirm_countdown, countdown) else stringResource(R.string.ui_confirm_enable),
                     color = DostBrand.Danger,
                 )
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ui_cancel)) } },
     )
 }
 
@@ -523,14 +536,18 @@ fun SensitiveAppsScreen(state: DostUiState, callbacks: DostCallbacks, onBack: ()
     Column(
         Modifier.fillMaxSize().padding(horizontal = ScreenPadding, vertical = 16.dp),
     ) {
-        ScreenHeader("敏感 App 名单", onBack)
+        ScreenHeader(stringResource(R.string.ui_sensitive_apps), onBack)
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            label = { Text("搜索应用") },
+            label = { Text(stringResource(R.string.ui_search_apps)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
         )
         Spacer(Modifier.height(16.dp))
         if (apps.isEmpty()) {
@@ -543,14 +560,14 @@ fun SensitiveAppsScreen(state: DostUiState, callbacks: DostCallbacks, onBack: ()
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        if (state.installedApps.isEmpty()) "还没有读到已安装应用" else "没有匹配的应用",
+                        if (state.installedApps.isEmpty()) stringResource(R.string.ui_no_apps_read) else stringResource(R.string.ui_no_matching_apps),
                         style = MaterialTheme.typography.titleMedium,
                     )
                     BodyText(
                         if (state.installedApps.isEmpty()) {
-                            "应用列表加载中或读取失败，稍后返回本页重试。"
+                            stringResource(R.string.ui_retry_later)
                         } else {
-                            "换个关键词试试，或清空搜索查看全部应用。"
+                            stringResource(R.string.ui_no_match_hint)
                         },
                     )
                 }
@@ -582,6 +599,11 @@ private fun SensitiveAppRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                RoundedCornerShape(20.dp),
+            )
             .padding(16.dp),
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -593,13 +615,13 @@ private fun SensitiveAppRow(
         )
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModeChip("完全禁止", selected = mode == "FORBIDDEN", danger = true, modifier = Modifier.weight(1f)) {
+            ModeChip(stringResource(R.string.ui_forbidden), selected = mode == "FORBIDDEN", danger = true, modifier = Modifier.weight(1f)) {
                 onModeChange("FORBIDDEN")
             }
-            ModeChip("每次授权", selected = mode == "ALWAYS_ASK", modifier = Modifier.weight(1f)) {
+            ModeChip(stringResource(R.string.ui_always_ask), selected = mode == "ALWAYS_ASK", modifier = Modifier.weight(1f)) {
                 onModeChange("ALWAYS_ASK")
             }
-            ModeChip("跟随全局", selected = mode == "FOLLOW", modifier = Modifier.weight(1f)) {
+            ModeChip(stringResource(R.string.ui_follow_global), selected = mode == "FOLLOW", modifier = Modifier.weight(1f)) {
                 onModeChange("FOLLOW")
             }
         }
@@ -614,22 +636,30 @@ private fun ModeChip(
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val container = when {
-        selected && danger -> DostBrand.Danger
-        selected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val content = when {
-        selected -> MaterialTheme.colorScheme.onPrimary
-        danger -> DostBrand.Danger
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val container by animateColorAsState(
+        when {
+            selected && danger -> DostBrand.Danger
+            selected -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = tween(200), label = "mode-chip",
+    )
+    val content by animateColorAsState(
+        when {
+            selected -> MaterialTheme.colorScheme.onPrimary
+            danger -> DostBrand.Danger
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(200), label = "mode-chip-content",
+    )
+    val (interaction, press) = rememberPressScale()
     Box(
         modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(container)
-            .clickable(role = Role.RadioButton) { onClick() }
+            .then(press)
+            .clickable(interactionSource = interaction, indication = null, role = Role.RadioButton) { onClick() }
             .semantics { this.selected = selected }
             .padding(horizontal = 8.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,

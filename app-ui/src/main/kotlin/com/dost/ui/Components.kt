@@ -1,6 +1,13 @@
 package com.dost.ui
 
+import androidx.compose.ui.res.stringResource
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -61,10 +69,11 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun DostFace(modifier: Modifier = Modifier, size: Dp = 96.dp, paused: Boolean = false) {
     val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = if (paused) 0.4f else 1f)
+    val logoDesc = stringResource(R.string.ui_logo_desc)
     Canvas(
         modifier = modifier
             .size(size)
-            .semantics { contentDescription = "Dost 标志" },
+            .semantics { contentDescription = logoDesc },
     ) {
         // Fit the 480x400 viewBox into the square, centered.
         val k = this.size.width / 480f
@@ -102,6 +111,23 @@ fun DostFace(modifier: Modifier = Modifier, size: Dp = 96.dp, paused: Boolean = 
 val DostButtonHeight = 52.dp
 val DostButtonShape = RoundedCornerShape(percent = 50)
 
+/**
+ * Press feedback (dost-design 3.1): scale 0.97, 120ms ease-out, transform
+ * only. Returns the interaction source to hand to the clickable so the
+ * scale tracks the real press, including cancellation.
+ */
+@Composable
+fun rememberPressScale(): Pair<MutableInteractionSource, Modifier> {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = tween(120),
+        label = "press-scale",
+    )
+    return interaction to Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+}
+
 /** The single filled primary action of a screen. Touch target >= 48dp. */
 @Composable
 fun PrimaryButton(
@@ -110,10 +136,12 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val (interaction, press) = rememberPressScale()
     Button(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.fillMaxWidth().heightIn(min = DostButtonHeight),
+        interactionSource = interaction,
+        modifier = modifier.then(press).fillMaxWidth().heightIn(min = DostButtonHeight),
         shape = DostButtonShape,
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge)
@@ -122,7 +150,12 @@ fun PrimaryButton(
 
 @Composable
 fun SecondaryTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onClick = onClick, modifier = modifier.heightIn(min = DostButtonHeight)) {
+    val (interaction, press) = rememberPressScale()
+    TextButton(
+        onClick = onClick,
+        interactionSource = interaction,
+        modifier = modifier.then(press).heightIn(min = DostButtonHeight),
+    ) {
         Text(text, style = MaterialTheme.typography.labelLarge)
     }
 }
@@ -133,7 +166,7 @@ fun SectionTitle(text: String) {
         text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 8.dp),
+        modifier = Modifier.padding(start = 8.dp, top = 28.dp, bottom = 8.dp),
     )
 }
 
@@ -144,7 +177,12 @@ fun PreferenceGroup(content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                RoundedCornerShape(20.dp),
+            ),
     ) { content() }
 }
 
@@ -206,8 +244,10 @@ fun PreferenceRow(
         }
         if (checked != null && onCheckedChange != null) {
             Spacer(Modifier.width(12.dp))
-            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
-        } else if (showChevron) {
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        } else if (showChevron || onClick != null) {
+            // Clickable must look clickable: every navigable/editable row
+            // carries the chevron, read-only rows never do.
             Spacer(Modifier.width(8.dp))
             Lucide(
                 LucideIcon.ChevronRight,
@@ -250,23 +290,31 @@ fun SelectCard(
     danger: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val borderColor = when {
-        selected && danger -> DostBrand.Danger
-        selected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.outlineVariant
-    }
-    val container = when {
-        selected && danger -> MaterialTheme.colorScheme.errorContainer
-        selected -> MaterialTheme.colorScheme.primaryContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
-    }
+    val borderColor by animateColorAsState(
+        when {
+            selected && danger -> DostBrand.Danger
+            selected -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.outlineVariant
+        },
+        animationSpec = tween(200), label = "select-border",
+    )
+    val container by animateColorAsState(
+        when {
+            selected && danger -> MaterialTheme.colorScheme.errorContainer
+            selected -> MaterialTheme.colorScheme.primaryContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        animationSpec = tween(200), label = "select-container",
+    )
+    val (interaction, press) = rememberPressScale()
     Column(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(container)
             .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(20.dp))
-            .clickable(role = Role.RadioButton) { onClick() }
+            .then(press)
+            .clickable(interactionSource = interaction, indication = null, role = Role.RadioButton) { onClick() }
             .semantics { this.selected = selected }
             .padding(20.dp),
     ) {
@@ -291,7 +339,7 @@ fun SelectCard(
                     Lucide(LucideIcon.Check, checkColor, size = 16.dp)
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        "已选",
+                        stringResource(R.string.ui_selected),
                         style = MaterialTheme.typography.labelMedium,
                         color = checkColor,
                         fontWeight = FontWeight.SemiBold,
@@ -333,6 +381,7 @@ fun BodyText(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVar
 
 @Composable
 fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) {
+    val backDesc = stringResource(R.string.ui_back)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -343,7 +392,7 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)? = null) {
                     .size(48.dp)
                     .clip(CircleShape)
                     .clickable(role = Role.Button) { onBack() }
-                    .semantics { contentDescription = "返回" },
+                    .semantics { contentDescription = backDesc },
                 contentAlignment = Alignment.Center,
             ) {
                 Lucide(
@@ -383,30 +432,28 @@ internal fun pairingLink(state: DostUiState): String {
  * the MCP address. Tool names and guard rules stay out — they ship in
  * the MCP tools/list descriptions.
  */
+@Composable
 internal fun connectionPrompt(state: DostUiState): String =
-    "帮我连接我的 Android 手机（Dost）。" +
-        "打开这个一次性配对链接：${pairingLink(state)}" +
-        "（可在链接后加 &name=你的名字）。" +
-        "打开后我会在手机上弹出的授权卡片上批准，链接会等到我决定后返回 JSON，" +
-        "里面有 mcp_url 和 access_token。用 Streamable HTTP 连接 mcp_url，" +
-        "带 Authorization: Bearer <access_token>，妥善保管令牌不要外泄。" +
-        "地址的 HTTPS 证书由 Tailscale 经 Let's Encrypt 签发，" +
-        "按正常 TLS 验证即可，不要跳过证书校验。" +
-        "链接只能用一次、15 分钟内有效；如果返回错误，向我要一份新的连接提示词。" +
-        "连接成功后调用 dost_get_device_state 并报告任何设置问题。"
+    stringResource(R.string.ui_connection_prompt, pairingLink(state))
 
 /** Copies [connectionPrompt]; label flips to 已复制 as the only feedback. */
 @Composable
 fun CopyConnectionPromptButton(state: DostUiState, modifier: Modifier = Modifier) {
     val clipboard = LocalClipboardManager.current
+    val prompt = connectionPrompt(state)
     var copied by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(copied) {
+        if (copied) { kotlinx.coroutines.delay(2000); copied = false }
+    }
+    val (interaction, press) = rememberPressScale()
     OutlinedButton(
         onClick = {
-            clipboard.setText(AnnotatedString(connectionPrompt(state)))
+            clipboard.setText(AnnotatedString(prompt))
             copied = true
         },
         enabled = pairingLink(state).isNotBlank(),
-        modifier = modifier.fillMaxWidth().heightIn(min = DostButtonHeight),
+        interactionSource = interaction,
+        modifier = modifier.then(press).fillMaxWidth().heightIn(min = DostButtonHeight),
         shape = DostButtonShape,
     ) {
         Lucide(
@@ -415,6 +462,6 @@ fun CopyConnectionPromptButton(state: DostUiState, modifier: Modifier = Modifier
             size = 18.dp,
         )
         Spacer(Modifier.width(8.dp))
-        Text(if (copied) "已复制" else "复制连接提示词")
+        Text(if (copied) stringResource(R.string.ui_copied) else stringResource(R.string.ui_copy_prompt))
     }
 }

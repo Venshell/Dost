@@ -286,12 +286,6 @@
 
     <!-- Floating ball / preview / approval (M1.5) -->
     <string name="ball_desc">Dost floating ball. Tap to pause or resume, long-press to take over.</string>
-    <string name="preview_title">Virtual display</string>
-    <string name="preview_not_running">Virtual display not running</string>
-    <string name="preview_sensitive_blanked">Hidden: sensitive app</string>
-    <string name="preview_collapse">Collapse</string>
-    <string name="preview_pause">Pause/Resume</string>
-    <string name="preview_stop">Stop</string>
     <string name="approval_approve">Approve</string>
     <string name="approval_reject">Reject</string>
     <string name="approval_countdown">Denied by default in %1$d s if untouched</string>
@@ -326,7 +320,6 @@
     <string name="ball_alpha">Opacity</string>
     <string name="ball_icon_saved">Ball icon saved</string>
     <string name="ball_icon_failed">Could not use that image (max 2 MiB, PNG/JPEG/WebP/GIF)</string>
-    <string name="setup_step_tier_title">Choose permission tier</string>
     <string name="relay_title">Custom relay</string>
     <string name="relay_desc">Dial out to your own relay server over WebSocket instead of relying on Tailscale Funnel. Transport only: OAuth pairing, pause and guards are unchanged.</string>
     <string name="relay_base_label">Relay address</string>
