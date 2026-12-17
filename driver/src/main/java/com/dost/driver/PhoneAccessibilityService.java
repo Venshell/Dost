@@ -1756,15 +1756,18 @@ public class PhoneAccessibilityService extends AccessibilityService {
      * Average colour of the main-screen pixels in the frame around a rect
      * (the rect itself excluded, so a floating window inside it does not
      * sample itself). Returns an ARGB colour, or 0 when sampling is refused
-     * or fails. Runs the same guards as a screenshot: a protected app on
-     * screen (or Dost's own screen) means no pixels are read at all.
-     * The result is only ever used locally to pick a contrasting colour;
-     * it is never logged or sent anywhere.
+     * or fails. A protected app on screen still means no pixels are read.
+     * Dost's own screen is the one deliberate exception: this package-private
+     * local sampler is not exposed over RPC, and its averaged result is only
+     * used on-device to pick a contrasting ball colour — never logged or
+     * sent anywhere — so it may read the ring around the ball even while
+     * Dost is foreground. Remote capture/operation of Dost's own UI (and
+     * pairing-code redaction) stay guarded exactly as before.
      */
     int sampleBackgroundAround(int left, int top, int right, int bottom) {
         if (Build.VERSION.SDK_INT < 30) return 0;
         try {
-            guardScreen(true);
+            guardScreen(false);
             guardPixels();
         } catch (Exception e) {
             return 0;
