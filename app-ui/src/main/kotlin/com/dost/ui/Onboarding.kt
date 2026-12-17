@@ -675,7 +675,7 @@ private fun BallImageStep(state: DostUiState, callbacks: DostCallbacks, onNext: 
         primaryText = stringResource(R.string.ui_continue),
         onPrimary = onNext,
     ) {
-        BallPreview(state.ballColor, state.ballShape)
+        BallEffectivePreview(state)
         BallAppearancePicker(
             colorArgb = state.ballColor,
             shape = state.ballShape,
@@ -683,43 +683,12 @@ private fun BallImageStep(state: DostUiState, callbacks: DostCallbacks, onNext: 
             onShapeChange = callbacks.onBallShapeChange,
             onReset = callbacks.onBallAppearanceReset,
             onPickBallImage = callbacks.onPickBallImage,
+            hasCustomImage = state.ballCustomImagePath.isNotEmpty(),
+            customImageActive = state.ballCustomActive,
+            hasAgentImage = state.ballAgentImagePath.isNotEmpty(),
+            onUseCustomImage = { callbacks.onBallCustomActiveChange(true) },
+            onRemoveCustomImage = callbacks.onClearBallCustomImage,
         )
-    }
-}
-
-@Composable
-private fun BallSourcePreview(icon: LucideIcon?, caption: String) {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(220.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                RoundedCornerShape(20.dp),
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                Modifier.size(96.dp).clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (icon != null) {
-                    Lucide(icon, MaterialTheme.colorScheme.onSurfaceVariant, size = 32.dp)
-                } else {
-                    DostFace(size = 64.dp, paused = true)
-                }
-            }
-            BodyText(caption)
-        }
     }
 }
 

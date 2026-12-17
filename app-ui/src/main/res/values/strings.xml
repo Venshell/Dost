@@ -23,7 +23,7 @@
     <string name="ui_background">Background running</string>
     <string name="ui_ball">Floating ball</string>
     <string name="ui_ball_agent">Provided by agent</string>
-    <string name="ui_ball_agent_desc">Once connected, the agent pushes its avatar</string>
+    <string name="ui_ball_agent_desc">Once connected, the agent pushes its avatar; a custom image takes priority</string>
     <string name="ui_ball_agent_preview">Provided by the agent once connected</string>
     <string name="ui_ball_always">Ball always shown</string>
     <string name="ui_ball_color">Color</string>
@@ -39,9 +39,9 @@
     <string name="ui_ball_color_purple">Purple</string>
     <string name="ui_ball_color_red">Red</string>
     <string name="ui_ball_custom">Custom image</string>
-    <string name="ui_ball_custom_desc">Pick an image from your album</string>
+    <string name="ui_ball_custom_desc">Pick from your album; it takes priority over the agent image</string>
     <string name="ui_ball_default">Default image</string>
-    <string name="ui_ball_default_desc">Dost expression ball</string>
+    <string name="ui_ball_default_desc">Dost expression ball, shown when no image is set</string>
     <string name="ui_ball_free_move">Ball free move</string>
     <string name="ui_ball_free_move_desc">Stays where released, no snap to edge</string>
     <string name="ui_ball_gaze">Gaze follow</string>
@@ -230,4 +230,16 @@
     <string name="ui_ball_reset">Reset</string>
     <string name="ui_ball_tab_robot">Robot</string>
     <string name="ui_ball_tab_upload">Upload</string>
+    <string name="ui_ball_custom_active_desc">In use, ahead of the agent image. Tap to replace</string>
+    <string name="ui_ball_custom_saved_desc">Saved. Tap to replace</string>
+    <string name="ui_ball_custom_use">Use custom image</string>
+    <string name="ui_ball_custom_use_desc">It will show ahead of the agent image</string>
+    <string name="ui_ball_custom_remove">Remove custom image</string>
+    <string name="ui_ball_custom_remove_desc">Then the agent image shows if there is one, otherwise the default ball</string>
+    <string name="ui_ball_agent_active_desc">In use. A custom image takes priority</string>
+    <string name="ui_ball_agent_waiting_desc">Received. It shows once the custom image is removed</string>
+    <string name="ui_ball_image_priority_note">An image is showing now; color and shape only dress the default ball</string>
+    <string name="ui_ball_color_brown">Brown</string>
+    <string name="ui_ball_color_yellow">Yellow</string>
+    <string name="ui_ball_caption">How this mark looks everywhere</string>
 </resources>

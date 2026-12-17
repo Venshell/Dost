@@ -34,9 +34,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -60,8 +62,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import java.io.File
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Ball appearance picker, Grok Bot selection-screen form (colour dots +
@@ -75,17 +81,19 @@ internal const val BALL_DEFAULT_SHAPE = "circle"
 
 /** 11 body colours. First is the default near-black. */
 internal val BallColors: List<Pair<Long, Int>> = listOf(
+    0xFFFFFFFFL to R.string.ui_ball_color_cream,
+    0xFF9C6B43L to R.string.ui_ball_color_brown,
+    0xFFF43F4EL to R.string.ui_ball_color_red,
+    0xFFF97316L to R.string.ui_ball_color_orange,
+    0xFFF59E0BL to R.string.ui_ball_color_amber,
+    0xFFFACC15L to R.string.ui_ball_color_yellow,
+    0xFF059669L to R.string.ui_ball_color_green,
+    0xFF14B8A6L to R.string.ui_ball_color_cyan,
+    0xFF3B82F6L to R.string.ui_ball_color_blue,
+    0xFF8B5CF6L to R.string.ui_ball_color_purple,
+    0xFFEC4899L to R.string.ui_ball_color_pink,
+    0xFF737373L to R.string.ui_ball_color_gray,
     0xFF0A0A0CL to R.string.ui_ball_color_black,
-    0xFFF5F2EAL to R.string.ui_ball_color_cream,
-    0xFFF85149L to R.string.ui_ball_color_red,
-    0xFFF0883EL to R.string.ui_ball_color_orange,
-    0xFFD29922L to R.string.ui_ball_color_amber,
-    0xFF3FB950L to R.string.ui_ball_color_green,
-    0xFF39C5CFL to R.string.ui_ball_color_cyan,
-    0xFF1F6FEBL to R.string.ui_ball_color_blue,
-    0xFF8957E5L to R.string.ui_ball_color_purple,
-    0xFFDB61A2L to R.string.ui_ball_color_pink,
-    0xFF8B949EL to R.string.ui_ball_color_gray,
 )
 
 /** 8 shapes, keys shared with driver Prefs. */
@@ -174,15 +182,26 @@ internal fun ballShapePath(shape: String, w: Float, h: Float): Path {
 }
 
 /**
- * Default face: eyes in the upper right, tilted, as in the Grok Bot
- * mark. Shapes that narrow at the top sit a little lower so the eyes
- * stay inside the silhouette.
+ * Default face: two short slanted pills whose gaze looks naturally
+ * up and to the right (the slant carries the gaze; the eyes stay
+ * centred-upper, not parked in the corner).
  */
 private fun eyeCenterY(shape: String): Float = when (shape) {
-    "triangle" -> 0.46f
-    "teardrop" -> 0.44f
-    "cloud" -> 0.42f
-    else -> 0.36f
+    "triangle" -> 0.44f
+    "teardrop" -> 0.42f
+    "cloud" -> 0.40f
+    else -> 0.38f
+}
+
+/** Organic tilt per shape, as recorded: glyphs lean, none sits upright. */
+private fun shapeTilt(shape: String): Float = when (shape) {
+    "flat", "capsule" -> -16f
+    "rounded_square" -> 16f
+    "triangle" -> 34f
+    "hexagon" -> 14f
+    "cloud" -> -8f
+    "teardrop" -> 26f
+    else -> 0f
 }
 
 /**
@@ -231,31 +250,128 @@ internal fun BallPreview(
     }
 }
 
+/**
+ * Preview of what the real ball shows right now, by priority:
+ * custom image (while active) > agent art > built-in colour/shape.
+ */
+@Composable
+internal fun BallEffectivePreview(state: DostUiState, modifier: Modifier = Modifier) {
+    when {
+        state.ballCustomActive && state.ballCustomImagePath.isNotEmpty() ->
+            BallImagePreview(state.ballCustomImagePath, state.ballCustomImageVersion, modifier)
+        state.ballAgentImagePath.isNotEmpty() ->
+            BallImagePreview(state.ballAgentImagePath, state.ballAgentImageVersion, modifier)
+        else -> BallPreview(state.ballColor, state.ballShape, modifier)
+    }
+}
+
+/**
+ * Real image preview: same circle crop and centre-crop as the floating
+ * ball, animated images play. Decoded downsampled off the main thread;
+ * a file that vanished or broke falls back to a plain disc.
+ */
+@Composable
+internal fun BallImagePreview(path: String, version: Long, modifier: Modifier = Modifier) {
+    val drawable by produceState<Drawable?>(null, path, version) {
+        value = withContext(Dispatchers.IO) { decodeBallImage(path) }
+    }
+    DisposableEffect(drawable) {
+        val animated = drawable as? AnimatedImageDrawable
+        animated?.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+        animated?.start()
+        onDispose { animated?.stop() }
+    }
+    val scale = remember { Animatable(1f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(path, version) {
+        if (first) {
+            first = false
+            return@LaunchedEffect
+        }
+        scale.snapTo(0.82f)
+        scale.animateTo(1f, spring(dampingRatio = 0.32f, stiffness = Spring.StiffnessMedium))
+    }
+    Column(
+        modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(
+            Modifier
+                .size(144.dp)
+                .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            val current = drawable
+            if (current != null) {
+                AndroidView(
+                    factory = { context ->
+                        ImageView(context).apply {
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                        }
+                    },
+                    update = { it.setImageDrawable(current) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Text(
+            "Dost",
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** Downsampled decode (max ~512px); null when the file is unusable. */
+private fun decodeBallImage(path: String): Drawable? = runCatching {
+    ImageDecoder.decodeDrawable(ImageDecoder.createSource(File(path))) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        var sample = 1
+        while (info.size.width / (sample * 2) >= 512 &&
+            info.size.height / (sample * 2) >= 512
+        ) {
+            sample *= 2
+        }
+        decoder.setTargetSampleSize(sample)
+    }
+}.getOrNull()
+
 /** Body silhouette + eyes, shared by preview and shape-row glyphs. */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBallGlyph(
     shape: String,
     body: Color,
     w: Float,
     h: Float,
+    eyeOverride: Color? = null,
+    outline: Boolean = false,
 ) {
-    val path = ballShapePath(shape, w, h)
-    drawPath(path, body)
-    if (body.luminance() > 0.8f) {
-        drawPath(path, Color(0xFF8B949E), style = Stroke(width = 1.5f))
-    }
-    val eyes = if (body.luminance() > 0.55f) Color(0xFF14161A) else Color(0xFFFFFDF7)
-    val eyeW = w * 0.085f
-    val eyeH = h * 0.20f
-    val cy = h * eyeCenterY(shape)
-    listOf(0.55f, 0.77f).forEach { fx ->
-        val center = Offset(w * fx, cy)
-        withTransform({ rotate(20f, center) }) {
-            drawRoundRect(
-                color = eyes,
-                topLeft = Offset(center.x - eyeW / 2, center.y - eyeH / 2),
-                size = Size(eyeW, eyeH),
-                cornerRadius = CornerRadius(eyeW / 2, eyeW / 2),
-            )
+    // Whole glyph leans; eyes counter-lean less, so the gaze reads
+    // up-right against the body.
+    withTransform({ rotate(shapeTilt(shape), Offset(w / 2, h / 2)) }) {
+        val path = ballShapePath(shape, w, h)
+        if (outline) drawPath(path, body, style = Stroke(width = w * 0.16f))
+        drawPath(path, body)
+        if (body.luminance() > 0.8f) {
+            drawPath(path, Color(0xFFD4D4D8), style = Stroke(width = 1.5f))
+        }
+        val eyes = eyeOverride
+            ?: if (body.luminance() > 0.45f) Color(0xFF171717) else Color(0xFFFFFDF7)
+        val eyeW = w * 0.075f
+        val eyeH = h * 0.14f
+        val cy = h * eyeCenterY(shape)
+        listOf(0.545f, 0.695f).forEach { fx ->
+            val center = Offset(w * fx, cy)
+            withTransform({ rotate(28f, center) }) {
+                drawRoundRect(
+                    color = eyes,
+                    topLeft = Offset(center.x - eyeW / 2, center.y - eyeH / 2),
+                    size = Size(eyeW, eyeH),
+                    cornerRadius = CornerRadius(eyeW / 2, eyeW / 2),
+                )
+            }
         }
     }
 }
@@ -275,19 +391,21 @@ internal fun BallAppearancePicker(
     onShapeChange: (String) -> Unit,
     onReset: () -> Unit,
     onPickBallImage: () -> Unit = {},
+    /** Custom image retained / currently the active source. */
+    hasCustomImage: Boolean = false,
+    customImageActive: Boolean = false,
+    /** Agent art has been received. */
+    hasAgentImage: Boolean = false,
+    onUseCustomImage: () -> Unit = {},
+    onRemoveCustomImage: () -> Unit = {},
 ) {
     val body by animateColorAsState(Color(colorArgb), tween(200), label = "picker-body")
     var tab by rememberSaveable { mutableStateOf("robot") }
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                RoundedCornerShape(24.dp),
-            ),
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, top = 12.dp, end = 8.dp),
@@ -296,11 +414,13 @@ internal fun BallAppearancePicker(
             TabPill(stringResource(R.string.ui_ball_tab_robot), tab == "robot") { tab = "robot" }
             TabPill(stringResource(R.string.ui_ball_tab_upload), tab == "upload") { tab = "upload" }
             Spacer(Modifier.weight(1f))
-            TextButton(
-                onClick = onReset,
-                enabled = colorArgb != BALL_DEFAULT_COLOR || shape != BALL_DEFAULT_SHAPE,
-            ) {
-                Text(stringResource(R.string.ui_ball_reset))
+            if (colorArgb != BALL_DEFAULT_COLOR || shape != BALL_DEFAULT_SHAPE) {
+                TextButton(onClick = onReset) {
+                    Text(
+                        stringResource(R.string.ui_ball_reset),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
         HorizontalDivider(
@@ -342,17 +462,57 @@ internal fun BallAppearancePicker(
                     ) { onShapeChange(key) }
                 }
             }
+            if (customImageActive || hasAgentImage) {
+                // An image layer is showing; colour/shape dress the
+                // default ball underneath it.
+                Text(
+                    stringResource(R.string.ui_ball_image_priority_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+                )
+            }
         } else {
+            // Priority: custom image > agent art > default ball.
             PreferenceRow(
                 title = stringResource(R.string.ui_ball_custom),
-                summary = stringResource(R.string.ui_ball_custom_desc),
+                summary = stringResource(
+                    when {
+                        customImageActive -> R.string.ui_ball_custom_active_desc
+                        hasCustomImage -> R.string.ui_ball_custom_saved_desc
+                        else -> R.string.ui_ball_custom_desc
+                    },
+                ),
                 showChevron = true,
                 onClick = onPickBallImage,
             )
+            if (hasCustomImage) {
+                PreferenceDivider()
+                if (customImageActive) {
+                    PreferenceRow(
+                        title = stringResource(R.string.ui_ball_custom_remove),
+                        summary = stringResource(R.string.ui_ball_custom_remove_desc),
+                        onClick = onRemoveCustomImage,
+                    )
+                } else {
+                    PreferenceRow(
+                        title = stringResource(R.string.ui_ball_custom_use),
+                        summary = stringResource(R.string.ui_ball_custom_use_desc),
+                        onClick = onUseCustomImage,
+                    )
+                }
+            }
             PreferenceDivider()
             PreferenceRow(
                 title = stringResource(R.string.ui_ball_agent),
-                summary = stringResource(R.string.ui_ball_agent_desc),
+                summary = stringResource(
+                    when {
+                        hasAgentImage && customImageActive ->
+                            R.string.ui_ball_agent_waiting_desc
+                        hasAgentImage -> R.string.ui_ball_agent_active_desc
+                        else -> R.string.ui_ball_agent_desc
+                    },
+                ),
             )
             Spacer(Modifier.height(8.dp))
         }
@@ -403,7 +563,7 @@ private fun ColorDot(
     ) {
         Box(
             Modifier
-                .size(54.dp)
+                .size(58.dp)
                 .border(
                     2.dp,
                     if (selected) Color(argb) else Color.Transparent,
@@ -413,7 +573,7 @@ private fun ColorDot(
         ) {
             Box(
                 Modifier
-                    .size(44.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(Color(argb))
                     .border(
@@ -440,7 +600,7 @@ private fun ShapeGlyph(
     onClick: () -> Unit,
 ) {
     val glyphColor by animateColorAsState(
-        if (selected) body else Color(0xFF6E7681),
+        if (selected) body else Color(0xFF595959),
         tween(200), label = "shape-glyph",
     )
     val scale by androidx.compose.animation.core.animateFloatAsState(
@@ -462,15 +622,11 @@ private fun ShapeGlyph(
                 .size(44.dp)
                 .graphicsLayer { scaleX = scale; scaleY = scale },
         ) {
-            if (selected) {
-                // Outline halo: same silhouette stroked wider behind the fill.
-                drawPath(
-                    ballShapePath(shape, size.width, size.height),
-                    glyphColor,
-                    style = Stroke(width = 7f),
-                )
-            }
-            drawBallGlyph(shape, glyphColor, size.width, size.height)
+            drawBallGlyph(
+                shape, glyphColor, size.width, size.height,
+                eyeOverride = if (selected) null else Color(0xFF3F3F3F),
+                outline = selected,
+            )
         }
     }
 }
@@ -490,7 +646,7 @@ internal fun BallAppearanceScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         ScreenHeader(stringResource(R.string.ui_ball_image), onBack)
-        BallPreview(state.ballColor, state.ballShape)
+        BallEffectivePreview(state)
         BallAppearancePicker(
             colorArgb = state.ballColor,
             shape = state.ballShape,
@@ -498,6 +654,11 @@ internal fun BallAppearanceScreen(
             onShapeChange = callbacks.onBallShapeChange,
             onReset = callbacks.onBallAppearanceReset,
             onPickBallImage = callbacks.onPickBallImage,
+            hasCustomImage = state.ballCustomImagePath.isNotEmpty(),
+            customImageActive = state.ballCustomActive,
+            hasAgentImage = state.ballAgentImagePath.isNotEmpty(),
+            onUseCustomImage = { callbacks.onBallCustomActiveChange(true) },
+            onRemoveCustomImage = callbacks.onClearBallCustomImage,
         )
         Spacer(Modifier.height(16.dp))
     }

@@ -649,20 +649,20 @@ final class RpcDispatcher {
         } catch (Exception e) {
             throw BridgeException.notSent("invalid_args", "image_base64 is not valid base64.");
         }
-        if (bytes.length == 0 || bytes.length > 2 * 1024 * 1024) {
+        if (bytes.length == 0 || bytes.length > BallIconStore.MAX_BYTES) {
             throw BridgeException.notSent("icon_too_large",
                     "Icon must be 1 byte to 2 MiB; got " + bytes.length + " bytes.");
         }
-        String ext = imageExtension(bytes);
+        String ext = BallIconStore.sniffExtension(bytes);
         if (ext == null) {
             throw BridgeException.notSent("icon_bad_format",
                     "Only PNG, JPEG, WebP (incl. animated) and GIF images are accepted.");
         }
-        java.io.File dir = new java.io.File(ctx.getFilesDir(), FloatingUi.BALL_DIR);
+        java.io.File dir = BallIconStore.dir(ctx);
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw BridgeException.failed("icon_store_failed", "Could not create icon storage.");
         }
-        for (String old : new String[] {"gif", "webp", "png", "jpg"}) {
+        for (String old : BallIconStore.EXTENSIONS) {
             java.io.File f = new java.io.File(dir, state + "." + old);
             if (f.isFile() && !old.equals(ext)) f.delete();
         }
@@ -678,19 +678,6 @@ final class RpcDispatcher {
         result.put("bytes", bytes.length);
         result.put("animated", "gif".equals(ext) || isAnimatedWebp(bytes));
         return result;
-    }
-
-    private static String imageExtension(byte[] b) {
-        if (b.length >= 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') {
-            return "png";
-        }
-        if (b.length >= 3 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8) return "jpg";
-        if (b.length >= 6 && b[0] == 'G' && b[1] == 'I' && b[2] == 'F') return "gif";
-        if (b.length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
-                && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') {
-            return "webp";
-        }
-        return null;
     }
 
     private static boolean isAnimatedWebp(byte[] b) {

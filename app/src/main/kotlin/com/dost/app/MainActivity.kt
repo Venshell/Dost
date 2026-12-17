@@ -38,12 +38,40 @@ class MainActivity : ComponentActivity() {
 
     private val pickBallImage =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            if (uri != null) {
-                getSharedPreferences(UI_PREFS, MODE_PRIVATE)
-                    .edit().putString(KEY_BALL_IMAGE, uri.toString()).apply()
-                toast("已保存")
-            }
+            // Copy into app-private storage at once: the picker's URI
+            // grant is temporary, the stored file is what the ball reads.
+            if (uri != null) importBallImage(uri)
         }
+
+    private fun importBallImage(uri: Uri) {
+        Thread({
+            val ok = runCatching {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    DostHost.saveBallCustomImage(this, input)
+                } ?: false
+            }.getOrDefault(false)
+            runOnUiThread {
+                toast(
+                    getString(
+                        if (ok) com.dost.driver.R.string.ball_icon_saved
+                        else com.dost.driver.R.string.ball_icon_failed,
+                    ),
+                )
+                refresh()
+            }
+        }, "dost-ball-image").start()
+    }
+
+    /**
+     * m3.24/m3.25 stored only the picker URI. Try once to import it
+     * into real storage (the grant may already be dead), then drop it.
+     */
+    private fun migrateLegacyBallImageUri() {
+        val prefs = getSharedPreferences(UI_PREFS, MODE_PRIVATE)
+        val legacy = prefs.getString(KEY_BALL_IMAGE, null) ?: return
+        prefs.edit().remove(KEY_BALL_IMAGE).apply()
+        runCatching { Uri.parse(legacy) }.getOrNull()?.let { importBallImage(it) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,6 +80,7 @@ class MainActivity : ComponentActivity() {
         // this the node never comes up after an overlay install.
         DostHost.ensureServiceStarted(this)
         requestNotificationPermissionIfNeeded()
+        migrateLegacyBallImageUri()
         refresh()
         setContent {
             LaunchedEffect(Unit) {
@@ -102,6 +131,11 @@ class MainActivity : ComponentActivity() {
             ballFreeMove = snap.ballFreeMove,
             ballColor = snap.ballColor.toLong() and 0xFFFFFFFFL,
             ballShape = snap.ballShape ?: "circle",
+            ballCustomImagePath = snap.ballCustomImagePath ?: "",
+            ballCustomImageVersion = snap.ballCustomImageVersion,
+            ballCustomActive = snap.ballCustomActive,
+            ballAgentImagePath = snap.ballAgentImagePath ?: "",
+            ballAgentImageVersion = snap.ballAgentImageVersion,
             showOverlay = snap.showOverlay,
             shizukuEnabled = snap.shizukuEnabled,
             accessibilityOn = snap.accessibilityOn,
@@ -229,6 +263,8 @@ class MainActivity : ComponentActivity() {
         onOpenBackgroundSettings = { openBackgroundSettings() },
         onMarkOptionalHandled = { DostHost.markOptionalHandled(this, it); refresh() },
         onPickBallImage = { pickBallImage.launch("image/*") },
+        onBallCustomActiveChange = { DostHost.setBallCustomActive(this, it); refresh() },
+        onClearBallCustomImage = { DostHost.clearBallCustomImage(this); refresh() },
         onOpenDefaultAssistantSettings = {
             val intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
             runCatching { startActivity(intent) }

@@ -15,4 +15,5 @@ dependencies {
     compileOnly(project(":policy"))
     compileOnly(project(":protocol"))
     implementation(files("libs/shizuku-api.jar", "libs/shizuku-aidl.jar", "libs/shizuku-provider.jar"))
+    testImplementation("junit:junit:4.13.2")
 }

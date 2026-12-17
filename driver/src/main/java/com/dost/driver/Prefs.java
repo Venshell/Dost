@@ -75,9 +75,13 @@ final class Prefs {
      *  the row is marked handled instead of hanging forever. */
     public static final String KEY_OPT_AUTOSTART_DONE = "opt_autostart_done";
     public static final String KEY_OPT_BG_POPUP_DONE = "opt_bg_popup_done";
-    /** User-picked ball icon file name inside filesDir/ball/, empty = neutral default. */
+    /** Retained user-picked ball image (manual.* in filesDir/ball/), empty = none. */
     public static final String KEY_BALL_ICON = "ball_icon";
-    /** Settings-picked icon wins over agent uploads until restored to default. */
+    /**
+     * The user pick is the active source and wins over agent uploads.
+     * Off = agent art if present, else the built-in ball; the picked
+     * file is kept so switching back needs no re-pick. See BallIconStore.
+     */
     public static final String KEY_BALL_ICON_MANUAL = "ball_icon_manual";
     /** How the MCP endpoint is served: {@link #MODE_FUNNEL} (default) or {@link #MODE_TAILNET}. */
     public static final String KEY_NETWORK_MODE = "network_mode";

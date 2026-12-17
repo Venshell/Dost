@@ -711,42 +711,15 @@ final class FloatingUi {
 
     // ------------------------------------------------------------------ icon
 
-    static File iconFile(Context ctx, String state) {
-        File dir = new File(ctx.getFilesDir(), BALL_DIR);
-        for (String ext : new String[] {"gif", "webp", "png", "jpg"}) {
-            File f = new File(dir, state + "." + ext);
-            if (f.isFile()) return f;
-        }
-        return null;
-    }
-
     private void loadIconIfNeeded() {
         boolean working = System.currentTimeMillis() - lastAgentActionAtMs < 15_000
                 && !Prefs.isPaused(service);
-        String[] chain = working
-                ? new String[] {"working", "default", "idle"}
-                : new String[] {"idle", "default"};
-        File file = null;
-        String state = "";
-        // Fallback layers: (0) Settings-picked icon wins over everything;
-        // (1) agent per-state art; (2) one agent default image for all
-        // states (ball motion/dimming carries the state); (3) neutral built-in.
-        if (Prefs.ballIconManual(service) && !Prefs.ballIconName(service).isEmpty()) {
-            File manual = new File(new File(service.getFilesDir(), BALL_DIR),
-                    Prefs.ballIconName(service));
-            if (manual.isFile()) {
-                file = manual;
-                state = "manual";
-            }
-        }
-        for (String s : file == null ? chain : new String[0]) {
-            file = iconFile(service, s);
-            if (file != null) {
-                state = s;
-                break;
-            }
-        }
-        String key = file == null ? "none" : state + ":" + file.lastModified() + ":" + file.length();
+        // Priority (BallIconStore): user pick > agent per-state art >
+        // built-in expression ball. A missing pick falls through.
+        File file = BallIconStore.resolve(BallIconStore.dir(service),
+                Prefs.ballIconManual(service), Prefs.ballIconName(service), working);
+        String key = file == null ? "none"
+                : file.getName() + ":" + file.lastModified() + ":" + file.length();
         // Fallback layer 3 is the built-in expression ball, not a static dot.
         if (ballFace != null) {
             ballFace.setVisibility(file == null ? View.VISIBLE : View.GONE);
@@ -758,16 +731,30 @@ final class FloatingUi {
             return;
         }
         try {
+            // Downsample to ~2x the ball: a 2 MiB file can still be an
+            // 8000px image, and decoding it whole would OOM the service.
+            int target = Math.max(96, Math.min(512, dp(Prefs.ballSizeDp(service)) * 2));
             Drawable d = null;
             if (Build.VERSION.SDK_INT >= 28) {
                 d = ImageDecoder.decodeDrawable(
                         ImageDecoder.createSource(file),
-                        (decoder, info, source) -> decoder.setAllocator(
-                                ImageDecoder.ALLOCATOR_SOFTWARE));
+                        (decoder, info, source) -> {
+                            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                            decoder.setTargetSampleSize(BallIconStore.sampleSize(
+                                    info.getSize().getWidth(),
+                                    info.getSize().getHeight(), target));
+                        });
             }
             if (d == null) {
-                Bitmap bmp = BitmapFactory.decodeFile(file.getAbsolutePath());
-                if (bmp != null) ballIcon.setImageBitmap(bmp);
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = BallIconStore.sampleSize(
+                        bounds.outWidth, bounds.outHeight, target);
+                Bitmap bmp = BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+                if (bmp == null) throw new IllegalStateException("undecodable icon");
+                ballIcon.setImageBitmap(bmp);
                 return;
             }
             ballIcon.setImageDrawable(d);

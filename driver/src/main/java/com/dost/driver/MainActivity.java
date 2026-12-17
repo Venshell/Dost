@@ -761,12 +761,9 @@ public class MainActivity extends Activity {
         });
         Button restore = button(getString(R.string.ball_restore_default), false);
         restore.setOnClickListener(v -> {
-            java.io.File dir = new java.io.File(getFilesDir(), FloatingUi.BALL_DIR);
-            java.io.File[] files = dir.listFiles();
-            if (files != null) for (java.io.File f : files) f.delete();
-            Prefs.setBallIconManual(this, false);
-            Prefs.setBallIconName(this, "");
-            PhoneAccessibilityService.reloadFloatingIcon();
+            // Removes only the user pick; agent art (if any) shows again,
+            // otherwise the built-in ball. Same semantics as Compose UI.
+            BallIconStore.clearCustom(this);
             Toast.makeText(this, R.string.ball_icon_saved, Toast.LENGTH_SHORT).show();
         });
         card.addView(buttonRow(pick, restore), topMargin(10));
@@ -863,32 +860,7 @@ public class MainActivity extends Activity {
     /** Copies the picked image into app-private storage as the manual icon. */
     private boolean saveBallIcon(Uri uri) {
         try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in == null) return false;
-            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-            byte[] chunk = new byte[8192];
-            int n;
-            while ((n = in.read(chunk)) > 0) {
-                buf.write(chunk, 0, n);
-                if (buf.size() > 2 * 1024 * 1024) return false;
-            }
-            byte[] bytes = buf.toByteArray();
-            String ext = null;
-            if (bytes.length >= 8 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P') ext = "png";
-            else if (bytes.length >= 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8) ext = "jpg";
-            else if (bytes.length >= 6 && bytes[0] == 'G' && bytes[1] == 'I' && bytes[2] == 'F') ext = "gif";
-            else if (bytes.length >= 12 && bytes[0] == 'R' && bytes[8] == 'W') ext = "webp";
-            if (ext == null) return false;
-            java.io.File dir = new java.io.File(getFilesDir(), FloatingUi.BALL_DIR);
-            if (!dir.isDirectory() && !dir.mkdirs()) return false;
-            String name = "manual." + ext;
-            try (java.io.FileOutputStream fos =
-                         new java.io.FileOutputStream(new java.io.File(dir, name))) {
-                fos.write(bytes);
-            }
-            Prefs.setBallIconName(this, name);
-            Prefs.setBallIconManual(this, true);
-            PhoneAccessibilityService.reloadFloatingIcon();
-            return true;
+            return in != null && BallIconStore.saveCustom(this, in);
         } catch (Exception e) {
             return false;
         }

@@ -48,6 +48,17 @@ public final class DostHost {
         /** Built-in ball body colour (ARGB) and picker shape key. */
         public int ballColor;
         public String ballShape;
+        /**
+         * User-picked ball image in app-private storage ("" = none).
+         * Priority: custom (while active) &gt; agent art &gt; built-in
+         * colour/shape ball. Version busts preview caches on re-pick.
+         */
+        public String ballCustomImagePath = "";
+        public long ballCustomImageVersion;
+        public boolean ballCustomActive;
+        /** Agent-uploaded ball art for preview ("" = none received). */
+        public String ballAgentImagePath = "";
+        public long ballAgentImageVersion;
         /** Edge glow / status label / agent cursor overlay. */
         public boolean showOverlay;
         public boolean shizukuEnabled;
@@ -125,6 +136,17 @@ public final class DostHost {
         s.ballFreeMove = Prefs.ballFreeMove(app);
         s.ballColor = Prefs.ballColor(app);
         s.ballShape = Prefs.ballShape(app);
+        java.io.File custom = BallIconStore.customFile(app);
+        if (custom != null) {
+            s.ballCustomImagePath = custom.getAbsolutePath();
+            s.ballCustomImageVersion = custom.lastModified() * 31 + custom.length();
+            s.ballCustomActive = Prefs.ballIconManual(app);
+        }
+        java.io.File agent = BallIconStore.agentPreviewFile(app);
+        if (agent != null) {
+            s.ballAgentImagePath = agent.getAbsolutePath();
+            s.ballAgentImageVersion = agent.lastModified() * 31 + agent.length();
+        }
         s.showOverlay = Prefs.showOverlayEnabled(app);
         s.shizukuEnabled = Prefs.shizukuEnabled(app);
         s.accessibilityOn = accessibilityOn(app);
@@ -272,6 +294,25 @@ public final class DostHost {
     public static void setBallShape(Context ctx, String shape) {
         Prefs.setBallShape(ctx.getApplicationContext(), shape);
         PhoneAccessibilityService.applyFloatingBallPrefs();
+    }
+
+    /**
+     * Stores a user-picked ball image in app-private storage and makes
+     * it the active source (ahead of agent art). Blocking IO — call off
+     * the main thread. False leaves the previous image untouched.
+     */
+    public static boolean saveBallCustomImage(Context ctx, java.io.InputStream in) {
+        return BallIconStore.saveCustom(ctx.getApplicationContext(), in);
+    }
+
+    /** Switches the ball source to/from the retained user pick. */
+    public static void setBallCustomActive(Context ctx, boolean active) {
+        BallIconStore.setCustomActive(ctx.getApplicationContext(), active);
+    }
+
+    /** Deletes the user pick; agent art (if any) or the default ball shows. */
+    public static void clearBallCustomImage(Context ctx) {
+        BallIconStore.clearCustom(ctx.getApplicationContext());
     }
 
     /** Colour + shape back to the default black circle. */

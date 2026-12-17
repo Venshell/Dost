@@ -23,7 +23,7 @@
     <string name="ui_background">백그라운드 실행</string>
     <string name="ui_ball">플로팅 볼</string>
     <string name="ui_ball_agent">에이전트 제공</string>
-    <string name="ui_ball_agent_desc">연결 후 에이전트가 아바타를 보냅니다</string>
+    <string name="ui_ball_agent_desc">연결 후 에이전트가 아바타를 보냅니다. 사용자 이미지가 우선합니다</string>
     <string name="ui_ball_agent_preview">연결 후 에이전트가 제공</string>
     <string name="ui_ball_always">볼 항상 표시</string>
     <string name="ui_ball_color">색상</string>
@@ -39,9 +39,9 @@
     <string name="ui_ball_color_purple">보라</string>
     <string name="ui_ball_color_red">빨강</string>
     <string name="ui_ball_custom">사용자 이미지</string>
-    <string name="ui_ball_custom_desc">앨범에서 이미지 선택</string>
+    <string name="ui_ball_custom_desc">앨범에서 선택. 에이전트 이미지보다 우선합니다</string>
     <string name="ui_ball_default">기본 이미지</string>
-    <string name="ui_ball_default_desc">Dost 표정 볼</string>
+    <string name="ui_ball_default_desc">Dost 표정 볼. 이미지가 없을 때 표시됩니다</string>
     <string name="ui_ball_free_move">볼 자유 이동</string>
     <string name="ui_ball_free_move_desc">놓은 자리에 머물고 가장자리에 붙지 않음</string>
     <string name="ui_ball_gaze">시선 따라가기</string>
@@ -230,4 +230,16 @@
     <string name="ui_ball_reset">초기화</string>
     <string name="ui_ball_tab_robot">로봇</string>
     <string name="ui_ball_tab_upload">업로드</string>
+    <string name="ui_ball_custom_active_desc">사용 중, 에이전트 이미지보다 우선. 눌러서 교체</string>
+    <string name="ui_ball_custom_saved_desc">저장됨. 눌러서 교체</string>
+    <string name="ui_ball_custom_use">사용자 이미지 사용</string>
+    <string name="ui_ball_custom_use_desc">에이전트 이미지보다 먼저 표시됩니다</string>
+    <string name="ui_ball_custom_remove">사용자 이미지 제거</string>
+    <string name="ui_ball_custom_remove_desc">제거하면 에이전트 이미지가 있으면 그것이, 없으면 기본 볼이 표시됩니다</string>
+    <string name="ui_ball_agent_active_desc">사용 중. 사용자 이미지가 우선합니다</string>
+    <string name="ui_ball_agent_waiting_desc">받음. 사용자 이미지를 제거하면 표시됩니다</string>
+    <string name="ui_ball_image_priority_note">지금은 이미지가 표시 중입니다. 색상과 모양은 기본 볼에만 적용됩니다</string>
+    <string name="ui_ball_color_brown">갈색</string>
+    <string name="ui_ball_color_yellow">노란색</string>
+    <string name="ui_ball_caption">이 표시가 곳곳에서 보이는 모습</string>
 </resources>
