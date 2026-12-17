@@ -786,8 +786,11 @@ final class FloatingUi {
      * expression pools and blink cadences, sphere projection) converted
      * from nasawz/GrokBot (grokbot_widget, BSD-3-Clause; see
      * GrokBotData.java for the notice). Rendering here is original Java
-     * Canvas code: dark/flat single-colour silhouette, light capsule eyes
-     * clipped by the body, expression morph by ring interpolation.
+     * Canvas code following the reference-engine principles (studied via
+     * blessonism/grok-icon-study, no assets copied): flat single-colour
+     * silhouette with tilt and thickness baked into the outline, polygon
+     * eye rings morphing on a sphere projection with a span constraint,
+     * all motion channels on frequency/damping springs at 120Hz substeps.
      * Shape and colour remain user settings.
      */
     static final class ExpressionBallView extends View {
@@ -802,6 +805,25 @@ final class FloatingUi {
         private final android.graphics.RectF rect = new android.graphics.RectF();
         /** Current (morphing) eye rings, viewbox coordinates. */
         private final float[][][] rings = new float[2][48][2];
+        /** Spring velocities for the eye rings (units/sec). */
+        private final float[][][] ringVel = new float[2][48][2];
+        private float gazeVelX;
+        private float gazeVelY;
+        /** Scratch output of {@link #springStep} (avoids allocation). */
+        private float springPos;
+
+        /**
+         * One semi-implicit Euler spring step; returns new velocity and
+         * leaves new position in {@link #springPos}.
+         */
+        private float springStep(float pos, float vel, float target,
+                                 float omega, float zeta, float h, int unused) {
+            float accel = omega * omega * (target - pos)
+                    - 2f * zeta * omega * vel;
+            vel += accel * h;
+            springPos = pos + vel * h;
+            return vel;
+        }
         private int state = STATE_IDLE;
         private String shape = Prefs.BALL_SHAPE_ROUND;
         private int color = 0xFF0A0A0C;
@@ -924,19 +946,16 @@ final class FloatingUi {
                     gazeTargetX = (float) (Math.random() * 2 - 1);
                     gazeTargetY = (float) (Math.random() * 1.2 - 0.6);
                 }
-                // Frame-rate independent smoothing (16ms frames while
-                // blinking, 50ms otherwise): scale factors by elapsed time.
-                float dt = lastFrameAt == 0 ? 50f
+                // Spring channels (frequency + damping, 120Hz substeps,
+                // semi-implicit Euler) instead of exponential smoothing:
+                // velocity carries through expression/gaze retargets, so
+                // motion overshoots and settles like the reference engine.
+                float dtMs = lastFrameAt == 0 ? 50f
                         : Math.max(8f, Math.min(100f, now - lastFrameAt));
                 lastFrameAt = now;
+                float colorK = 1f - (float) Math.pow(1f - 0.16f, dtMs / 50f);
                 // Track the finger eagerly, wander lazily, return slowly.
-                float gazeBase = touchActive ? 0.38f : returning ? 0.07f : 0.18f;
-                float gazeK = 1f - (float) Math.pow(1f - gazeBase, dt / 50f);
-                float morphK = 1f - (float) Math.pow(1f - 0.22f, dt / 50f);
-                float colorK = 1f - (float) Math.pow(1f - 0.16f, dt / 50f);
-                gazeX += (gazeTargetX - gazeX) * gazeK;
-                gazeY += (gazeTargetY - gazeY) * gazeK;
-                // Damped-spring-like morph toward the target expression.
+                float gazeFreq = touchActive ? 3.0f : returning ? 0.7f : 1.2f;
                 float[][][] target = GrokBotData.PARALLEL_EXPRESSIONS[expressionIndex];
                 if (!ringsInit) {
                     for (int e = 0; e < 2; e++)
@@ -945,12 +964,26 @@ final class FloatingUi {
                             rings[e][i][1] = target[e][i][1];
                         }
                     ringsInit = true;
-                } else {
+                }
+                int steps = Math.max(1, (int) Math.ceil(dtMs / (1000f / 120f)));
+                float h = dtMs / 1000f / steps;
+                float gazeOmega = (float) (2 * Math.PI * gazeFreq);
+                float morphOmega = (float) (2 * Math.PI * 1.6f);
+                for (int s = 0; s < steps; s++) {
+                    gazeVelX = springStep(gazeX, gazeVelX, gazeTargetX,
+                            gazeOmega, 1.0f, h, 0);
+                    gazeX = springPos;
+                    gazeVelY = springStep(gazeY, gazeVelY, gazeTargetY,
+                            gazeOmega, 1.0f, h, 0);
+                    gazeY = springPos;
                     for (int e = 0; e < 2; e++)
-                        for (int i = 0; i < 48; i++) {
-                            rings[e][i][0] += (target[e][i][0] - rings[e][i][0]) * morphK;
-                            rings[e][i][1] += (target[e][i][1] - rings[e][i][1]) * morphK;
-                        }
+                        for (int i = 0; i < 48; i++)
+                            for (int a = 0; a < 2; a++) {
+                                ringVel[e][i][a] = springStep(
+                                        rings[e][i][a], ringVel[e][i][a],
+                                        target[e][i][a], morphOmega, 0.9f, h, 0);
+                                rings[e][i][a] = springPos;
+                            }
                 }
                 shownBody = lerpColor(shownBody, color, colorK);
                 shownEyes = lerpColor(shownEyes, eyeColor, colorK);
@@ -1048,22 +1081,41 @@ final class FloatingUi {
 
             int si = shapeIndex();
             float[] sh = GrokBotData.SHAPES[si];
-            bodyPath(si, sh);
             float turn = (state == STATE_IDLE || state == STATE_WORKING)
                     ? gazeX * 0.5f : 0f;
             float bodyScale = sh[5] > 0 ? Math.max((float) Math.cos(turn), 0.55f) : 1f;
+            // Flat silhouette (reference-engine form): tilt and thickness
+            // are baked into the outline itself, single-colour fill, no
+            // side shading and no runtime extrusion shading. The front
+            // face is offset right by half the thickness; the silhouette
+            // is the convex hull of front+back outlines, whole body
+            // tilted -15.8 degrees (measured on the reference). Eyes are
+            // drawn independently on the front face and never follow the
+            // background tilt.
+            float tiltDeg = -15.8f;
+            float thick = 0.16f * 210f;
+            canvas.translate(fc, fc);
+            canvas.scale(0.92f, 0.92f);
+            canvas.translate(-fc, -fc);
+            android.graphics.Path silhouette = hullPath(outlinePoints(si, sh, thick / 2),
+                    outlinePoints(si, sh, -thick / 2));
+            bodyPathAt(si, sh, thick / 2);
+            android.graphics.Path front = new android.graphics.Path(path);
             canvas.save();
+            canvas.rotate(tiltDeg, fc, fc);
             canvas.translate(fc, fc);
             canvas.scale(bodyScale, 1);
             canvas.translate(-fc, -fc);
-            canvas.drawPath(path, paint);
-            canvas.clipPath(path);
+            canvas.drawPath(silhouette, paint);
+            canvas.clipPath(front);
             canvas.translate(fc, fc);
             canvas.scale(1 / bodyScale, 1);
             canvas.translate(-fc, -fc);
+            canvas.rotate(-tiltDeg, fc, fc);
 
-            float originX = fc + sh[0];
-            float originY = fc + sh[1];
+            double tiltRad = Math.toRadians(tiltDeg);
+            float originX = fc + sh[0] + thick / 2 * (float) Math.cos(tiltRad);
+            float originY = fc + sh[1] + thick / 2 * (float) Math.sin(tiltRad);
             float radius = 105f * Math.min(sh[2], sh[3]);
             float gazeDx = clamp(gazeX, -1, 1) * 13.2f;
             float gazeDy = clamp(gazeY, -1, 1) * 8.4f;
@@ -1090,6 +1142,13 @@ final class FloatingUi {
                         / Math.max((float) Math.cos(baseLon), 0.02f);
                 float projX = originX + radius * (float) Math.sin(lon) + gazeDx;
                 float projY = cenY + gazeDy;
+                // Span constraint: clamp the eye centre inside the body
+                // span at its y, so eyes never leave the silhouette.
+                float spanDy = (projY - originY) / Math.max(radius, 1f);
+                float halfSpan = radius * (float) Math.sqrt(
+                        Math.max(0f, 1f - spanDy * spanDy));
+                projX = clamp(projX, originX - Math.max(halfSpan - 12f, 0f),
+                        originX + Math.max(halfSpan - 12f, 0f));
                 float scaleX = clamp(perspective * sh[4], 0.02f, 2.4f);
                 float scaleY = clamp(sh[4], 0.02f, 2.4f);
                 // Blink on the sphere, not in screen space: lift each
@@ -1177,12 +1236,12 @@ final class FloatingUi {
          * before the picker; hexagon is a true rounded polygon so it
          * reads as itself, not as a rounded rectangle.
          */
-        private void bodyPath(int si, float[] sh) {
+        private void bodyPathAt(int si, float[] sh, float dx) {
             float bw = 210f * sh[6];
             float bh = 210f * sh[7];
-            float fc = GrokBotData.FACE_CENTER;
+            float fc = GrokBotData.FACE_CENTER + dx;
             float left = fc - bw / 2;
-            float top = fc - bh / 2;
+            float top = GrokBotData.FACE_CENTER - bh / 2;
             path.reset();
             if (Prefs.BALL_SHAPE_HEXAGON.equals(shape)) {
                 float rx = bw / 2, ry = bh / 2;
@@ -1190,7 +1249,7 @@ final class FloatingUi {
                 for (int i = 0; i < 6; i++) {
                     double a = Math.PI / 3 * i - Math.PI / 2;
                     pts[i][0] = fc + rx * (float) Math.cos(a);
-                    pts[i][1] = fc + ry * (float) Math.sin(a);
+                    pts[i][1] = GrokBotData.FACE_CENTER + ry * (float) Math.sin(a);
                 }
                 roundedPolygon(pts, 18f);
                 return;
@@ -1221,6 +1280,95 @@ final class FloatingUi {
             if (len == 0) return from;
             float k = Math.min(dist, len / 2) / len;
             return new float[] {from[0] + dx * k, from[1] + dy * k};
+        }
+
+        /** Sampled outline points of the front/back face, shifted by dx. */
+        private float[][] outlinePoints(int si, float[] sh, float dx) {
+            float bw = 210f * sh[6];
+            float bh = 210f * sh[7];
+            float cx = GrokBotData.FACE_CENTER + dx;
+            float cy = GrokBotData.FACE_CENTER;
+            java.util.ArrayList<float[]> pts = new java.util.ArrayList<>();
+            if (Prefs.BALL_SHAPE_HEXAGON.equals(shape)) {
+                float[][] verts = new float[6][2];
+                for (int i = 0; i < 6; i++) {
+                    double a = Math.PI / 3 * i - Math.PI / 2;
+                    verts[i][0] = cx + bw / 2 * (float) Math.cos(a);
+                    verts[i][1] = cy + bh / 2 * (float) Math.sin(a);
+                }
+                for (int i = 0; i < 6; i++) {
+                    float[] a = toward(verts[i], verts[(i + 5) % 6], 18f);
+                    float[] b = toward(verts[i], verts[(i + 1) % 6], 18f);
+                    for (int k = 0; k <= 8; k++) {
+                        float t = k / 8f, u = 1 - t;
+                        pts.add(new float[]{
+                                u * u * a[0] + 2 * u * t * verts[i][0] + t * t * b[0],
+                                u * u * a[1] + 2 * u * t * verts[i][1] + t * t * b[1]});
+                    }
+                }
+            } else {
+                float[] radii = parseRadius(GrokBotData.SHAPE_RADIUS[si], bw, bh);
+                // Corner centres + start angles: TL, TR, BR, BL.
+                float[][] corners = {
+                        {cx - bw / 2 + radii[0], cy - bh / 2 + radii[1], 180},
+                        {cx + bw / 2 - radii[2], cy - bh / 2 + radii[3], 270},
+                        {cx + bw / 2 - radii[4], cy + bh / 2 - radii[5], 0},
+                        {cx - bw / 2 + radii[6], cy + bh / 2 - radii[7], 90},
+                };
+                for (int c = 0; c < 4; c++) {
+                    float rx = radii[c * 2], ry = radii[c * 2 + 1];
+                    for (int k = 0; k <= 24; k++) {
+                        double a = Math.toRadians(corners[c][2] + 90.0 * k / 24);
+                        pts.add(new float[]{
+                                corners[c][0] + rx * (float) Math.cos(a),
+                                corners[c][1] + ry * (float) Math.sin(a)});
+                    }
+                }
+            }
+            return pts.toArray(new float[0][]);
+        }
+
+        /** Convex hull (monotone chain) of two point sets as a closed path. */
+        private static android.graphics.Path hullPath(float[][] a, float[][] b) {
+            java.util.ArrayList<float[]> pts = new java.util.ArrayList<>();
+            for (float[] p : a) pts.add(p);
+            for (float[] p : b) pts.add(p);
+            pts.sort((p, q) -> p[0] != q[0]
+                    ? Float.compare(p[0], q[0]) : Float.compare(p[1], q[1]));
+            java.util.ArrayList<float[]> lower = new java.util.ArrayList<>();
+            java.util.ArrayList<float[]> upper = new java.util.ArrayList<>();
+            for (float[] p : pts) {
+                while (lower.size() >= 2 && cross(
+                        lower.get(lower.size() - 2), lower.get(lower.size() - 1), p) <= 0) {
+                    lower.remove(lower.size() - 1);
+                }
+                lower.add(p);
+            }
+            for (int i = pts.size() - 1; i >= 0; i--) {
+                float[] p = pts.get(i);
+                while (upper.size() >= 2 && cross(
+                        upper.get(upper.size() - 2), upper.get(upper.size() - 1), p) <= 0) {
+                    upper.remove(upper.size() - 1);
+                }
+                upper.add(p);
+            }
+            android.graphics.Path hull = new android.graphics.Path();
+            boolean first = true;
+            for (int i = 0; i < lower.size() - 1; i++) {
+                float[] p = lower.get(i);
+                if (first) { hull.moveTo(p[0], p[1]); first = false; }
+                else hull.lineTo(p[0], p[1]);
+            }
+            for (int i = 0; i < upper.size() - 1; i++) {
+                float[] p = upper.get(i);
+                hull.lineTo(p[0], p[1]);
+            }
+            hull.close();
+            return hull;
+        }
+
+        private static float cross(float[] o, float[] a, float[] b) {
+            return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
         }
 
         /** CSS border-radius shorthand -> 8 radii (x,y per corner TL,TR,BR,BL). */

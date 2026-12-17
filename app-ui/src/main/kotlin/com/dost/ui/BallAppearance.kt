@@ -51,9 +51,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
@@ -109,9 +111,10 @@ internal val BallShapes: List<Pair<String, Int>> = listOf(
  * inset, face centre 114.2705, body 210 across. Circle is the old
  * default blob row (radius 50%), square the squircle row (28%),
  * hexagon the hex row (face scale 0.91, true rounded polygon as the
- * real ball draws it). Eyes are the built-in ball's initial idle
- * expression rings (parallelized, as GrokBotData serves them): two
- * capsule eyes whose gaze looks naturally up and to the right.
+ * real ball draws it). Eyes are expression 17's rings (parallelized, as GrokBotData
+ * serves them): two parallel capsules, centred-upper, right eye
+ * higher, gaze naturally up and to the right — the picker mark
+ * form, not the idle expression's rim-hugging gaze.
  * Eye-ring data converted from nasawz/GrokBot (BSD-3-Clause; see
  * driver GrokBotData.java for the notice).
  */
@@ -120,8 +123,8 @@ private const val BALL_INSET = 15f
 private const val BALL_FACE_CENTER = 114.2705f
 
 private val BallEyeRings: Array<FloatArray> = arrayOf(
-    floatArrayOf(130.27f,46.01f,132.62f,46.21f,134.89f,46.82f,137.03f,47.83f,138.90f,49.27f,140.40f,51.07f,141.62f,53.10f,142.68f,55.20f,143.72f,57.33f,144.75f,59.46f,145.77f,61.58f,146.78f,63.72f,147.76f,65.86f,148.72f,68.02f,149.64f,70.19f,150.54f,72.37f,151.40f,74.57f,152.03f,76.84f,152.15f,79.19f,151.70f,81.51f,150.66f,83.62f,149.12f,85.40f,147.19f,86.73f,144.99f,87.58f,142.65f,87.90f,140.31f,87.69f,138.07f,86.98f,136.01f,85.82f,134.25f,84.25f,132.85f,82.36f,131.75f,80.27f,130.82f,78.11f,129.91f,75.92f,128.97f,73.75f,128.02f,71.60f,127.04f,69.44f,126.05f,67.31f,125.04f,65.17f,124.01f,63.04f,122.91f,60.96f,121.84f,58.85f,120.99f,56.66f,120.67f,54.33f,121.04f,52.00f,122.08f,49.89f,123.67f,48.16f,125.67f,46.94f,127.92f,46.23f),
-    floatArrayOf(176.70f,37.04f,178.80f,37.56f,180.78f,38.46f,182.60f,39.64f,184.27f,41.02f,185.77f,42.59f,187.09f,44.32f,188.25f,46.15f,189.30f,48.05f,190.30f,49.98f,191.28f,51.91f,192.24f,53.87f,193.17f,55.83f,194.05f,57.82f,194.91f,59.81f,195.72f,61.82f,196.50f,63.85f,197.23f,65.89f,197.92f,67.95f,198.41f,70.06f,198.57f,72.24f,198.33f,74.38f,197.50f,76.38f,195.86f,77.76f,193.74f,78.11f,191.62f,77.68f,189.68f,76.71f,187.95f,75.39f,186.46f,73.82f,185.22f,72.05f,184.19f,70.12f,183.35f,68.13f,182.59f,66.10f,181.84f,64.05f,181.05f,62.03f,180.24f,60.02f,179.39f,58.02f,178.49f,56.04f,177.58f,54.07f,176.63f,52.11f,175.65f,50.18f,174.63f,48.26f,173.58f,46.36f,172.59f,44.42f,171.92f,42.36f,171.83f,40.20f,172.70f,38.24f,174.54f,37.14f),
+    floatArrayOf(102.79f,87.76f,105.56f,87.13f,108.39f,87.25f,111.07f,88.17f,113.37f,89.83f,115.13f,92.07f,116.17f,94.71f,116.74f,97.49f,117.21f,100.30f,117.71f,103.10f,118.21f,105.90f,118.72f,108.70f,119.22f,111.50f,119.72f,114.30f,120.23f,117.10f,120.74f,119.90f,121.26f,122.70f,121.79f,125.49f,122.33f,128.29f,122.83f,131.09f,122.93f,133.92f,122.26f,136.68f,120.82f,139.11f,118.74f,141.05f,116.23f,142.36f,113.46f,142.99f,110.62f,142.85f,107.95f,141.92f,105.64f,140.26f,103.88f,138.03f,102.81f,135.41f,102.22f,132.63f,101.71f,129.83f,101.20f,127.03f,100.68f,124.23f,100.16f,121.43f,99.65f,118.63f,99.14f,115.83f,98.64f,113.04f,98.14f,110.23f,97.64f,107.43f,97.13f,104.63f,96.64f,101.83f,96.13f,99.03f,96.05f,96.18f,96.74f,93.44f,98.20f,91.01f,100.27f,89.08f),
+    floatArrayOf(166.91f,76.18f,169.09f,77.81f,170.75f,79.98f,171.80f,82.49f,172.52f,85.13f,173.20f,87.77f,173.85f,90.43f,174.48f,93.08f,175.09f,95.74f,175.67f,98.41f,176.22f,101.08f,176.75f,103.77f,177.24f,106.45f,177.70f,109.14f,178.11f,111.85f,178.46f,114.56f,178.77f,117.26f,178.74f,119.99f,178.08f,122.64f,176.85f,125.07f,175.10f,127.16f,172.90f,128.77f,170.36f,129.73f,167.65f,129.90f,165.05f,129.11f,162.93f,127.41f,161.57f,125.07f,160.94f,122.40f,160.58f,119.70f,160.20f,117.00f,159.78f,114.30f,159.32f,111.61f,158.83f,108.91f,158.33f,106.23f,157.78f,103.56f,157.20f,100.89f,156.60f,98.22f,155.97f,95.56f,155.32f,92.92f,154.64f,90.27f,153.96f,87.62f,153.67f,84.91f,154.09f,82.23f,155.16f,79.72f,156.85f,77.59f,159.06f,75.99f,161.65f,75.15f,164.37f,75.22f),
 )
 
 /** Face scale per shape row (hexagon 0.91, others 1). */
@@ -312,11 +315,104 @@ private fun decodeBallImage(path: String): Drawable? = runCatching {
     }
 }.getOrNull()
 
+/** Sampled outline points of a shape centred in a w×h box, shifted by dx. */
+private fun ballOutlinePoints(shape: String, w: Float, h: Float, dx: Float): List<Offset> {
+    val side = minOf(w, h)
+    val s = side / BALL_VIEWBOX
+    fun tx(x: Float) = (w - side) / 2 + (x + BALL_INSET) * s + dx
+    fun ty(y: Float) = (h - side) / 2 + (y + BALL_INSET) * s
+    val fc = BALL_FACE_CENTER
+    val bw = 210f
+    val pts = mutableListOf<Offset>()
+    when (shape) {
+        "hexagon" -> {
+            val verts = (0 until 6).map { i ->
+                val a = Math.PI / 3 * i - Math.PI / 2
+                Offset(tx(fc + bw / 2 * cos(a).toFloat()), ty(fc + bw / 2 * sin(a).toFloat()))
+            }
+            val corner = 18f * s
+            verts.forEachIndexed { i, cur ->
+                val prev = verts[(i + 5) % 6]
+                val next = verts[(i + 1) % 6]
+                fun toward(to: Offset): Offset {
+                    val d = to - cur
+                    val len = d.getDistance()
+                    return if (len == 0f) cur else cur + d * (minOf(corner, len / 2) / len)
+                }
+                val a = toward(prev)
+                val b = toward(next)
+                for (k in 0..8) {
+                    val t = k / 8f
+                    val u = 1 - t
+                    pts += Offset(
+                        u * u * a.x + 2 * u * t * cur.x + t * t * b.x,
+                        u * u * a.y + 2 * u * t * cur.y + t * t * b.y,
+                    )
+                }
+            }
+        }
+        else -> {
+            val radiusFrac = if (shape == "rounded_square") 0.28f else 0.5f
+            val cr = bw * radiusFrac
+            val r = bw / 2
+            val corners = listOf(
+                Triple(fc + r - cr, fc - r + cr, -90.0),
+                Triple(fc + r - cr, fc + r - cr, 0.0),
+                Triple(fc - r + cr, fc + r - cr, 90.0),
+                Triple(fc - r + cr, fc - r + cr, 180.0),
+            )
+            for ((ccx, ccy, start) in corners) {
+                for (k in 0..24) {
+                    val a = Math.toRadians(start + 90.0 * k / 24)
+                    pts += Offset(
+                        tx(ccx + cr * cos(a).toFloat()),
+                        ty(ccy + cr * sin(a).toFloat()),
+                    )
+                }
+            }
+        }
+    }
+    return pts
+}
+
+/** Convex hull (monotone chain) as a closed path. */
+private fun hullPath(points: List<Offset>): Path {
+    val pts = points.distinct().sortedWith(compareBy({ it.x }, { it.y }))
+    fun cross(o: Offset, a: Offset, b: Offset) =
+        (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+    val lower = mutableListOf<Offset>()
+    for (p in pts) {
+        while (lower.size >= 2 && cross(lower[lower.size - 2], lower.last(), p) <= 0) {
+            lower.removeAt(lower.lastIndex)
+        }
+        lower += p
+    }
+    val upper = mutableListOf<Offset>()
+    for (p in pts.asReversed()) {
+        while (upper.size >= 2 && cross(upper[upper.size - 2], upper.last(), p) <= 0) {
+            upper.removeAt(upper.lastIndex)
+        }
+        upper += p
+    }
+    val hull = lower.dropLast(1) + upper.dropLast(1)
+    return Path().apply {
+        hull.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
+        close()
+    }
+}
+
 /**
- * Body + eyes exactly as the floating ball draws them at rest (gaze
- * centred, blink open): face correction, then sphere projection of
- * each eye ring, clipped by the body silhouette. Shared by the
- * preview and the shape-row glyphs.
+ * Body + eyes, reference-engine form: a single flat silhouette path —
+ * tilt and thickness baked into the outline itself, single-colour
+ * fill, no side shading, no outline line. The front face
+ * (circle / square / hexagon) is offset right by half the thickness
+ * (16% of the body diameter), silhouette is the convex hull of
+ * front+back outlines, whole body tilts -15.8° (measured background
+ * angle on the reference screenshots); the eyes are drawn
+ * independently on the front face (axis 27.7° from vertical,
+ * centred-upper) and can move freely (gaze/blink) without the
+ * background following. Same geometry as the real floating ball.
+ * Shared by the preview and the shape-row glyphs.
  */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBallGlyph(
     shape: String,
@@ -326,24 +422,63 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBallGlyph(
     eyeOverride: Color? = null,
     outline: Boolean = false,
 ) {
-    val path = ballShapePath(shape, w, h)
-    if (outline) drawPath(path, body, style = Stroke(width = w * 0.16f))
-    drawPath(path, body)
-    if (body.luminance() > 0.8f) {
-        drawPath(path, Color(0xFFD4D4D8), style = Stroke(width = 1.5f))
+    val tilt = -15.8f
+    val fit = 0.90f
+    val sidePx = minOf(w, h) * fit
+    val thick = 0.16f * 210f * (sidePx / BALL_VIEWBOX)
+    fun shiftedPath(dx: Float) = ballShapePath(shape, w * fit, h * fit).apply {
+        transform(
+            Matrix().apply { translate((w - w * fit) / 2 + dx, (h - h * fit) / 2) },
+        )
+    }
+    val front = shiftedPath(thick / 2)
+    val silhouette = hullPath(
+        ballOutlinePoints(shape, w * fit, h * fit, (w - w * fit) / 2 + thick / 2) +
+            ballOutlinePoints(shape, w * fit, h * fit, (w - w * fit) / 2 - thick / 2),
+    )
+    withTransform({ rotate(tilt, Offset(w / 2, h / 2)) }) {
+        if (outline) drawPath(silhouette, body, style = Stroke(width = w * 0.16f))
+        drawPath(silhouette, body)
+        if (body.luminance() > 0.8f) {
+            drawPath(silhouette, Color(0xFFD4D4D8), style = Stroke(width = 1.5f))
+        }
+    }
+    val clip = Path().apply {
+        addPath(front)
+        transform(
+            Matrix().apply {
+                translate(w / 2, h / 2)
+                rotateZ(tilt)
+                translate(-w / 2, -h / 2)
+            },
+        )
     }
     val eyes = eyeOverride
         ?: if (body.luminance() > 0.45f) Color(0xFF171717) else Color(0xFFFFFDF7)
-    val side = minOf(w, h)
+    val side = minOf(w, h) * fit
     val s = side / BALL_VIEWBOX
-    fun tx(x: Float) = (w - side) / 2 + (x + BALL_INSET) * s
-    fun ty(y: Float) = (h - side) / 2 + (y + BALL_INSET) * s
+    // Eyes sit on the front face: its centre is shifted right by
+    // half the thickness, then carried by the body tilt.
+    val tiltRad = Math.toRadians(tilt.toDouble())
+    val frontDx = thick / 2 * cos(tiltRad).toFloat()
+    val frontDy = thick / 2 * sin(tiltRad).toFloat()
+    fun tx(x: Float) = (w - side) / 2 + (x + BALL_INSET) * s + frontDx
+    fun ty(y: Float) = (h - side) / 2 + (y + BALL_INSET) * s + frontDy
     val fc = BALL_FACE_CENTER
     val faceScale = ballFaceScale(shape)
     val radius = 105f * faceScale
-    clipPath(path) {
+    // Sphere projection with a slight turn back toward centre and a
+    // small lift; each eye then rotates about its own centre.
+    // -17.2 degrees is calibrated so the rendered capsule axis
+    // measures the reference 27.7 degrees from vertical (the ring
+    // data itself already carries part of the lean).
+    val turn = -0.05f
+    val lift = -12f
+    val eyeRot = Math.toRadians(-17.2)
+    val erCos = cos(eyeRot).toFloat()
+    val erSin = sin(eyeRot).toFloat()
+    clipPath(clip) {
         for (ring in BallEyeRings) {
-            // Face correction around the face centre.
             val corrected = FloatArray(ring.size)
             var cenX = 0f
             var cenY = 0f
@@ -355,16 +490,21 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBallGlyph(
             }
             cenX /= 48f
             cenY /= 48f
-            // Sphere projection at rest (turn 0, gaze centred).
             val baseLon = kotlin.math.asin(
                 ((cenX - fc) / maxOf(radius, 1f)).coerceIn(-1f, 1f),
             )
-            val projX = fc + radius * sin(baseLon)
-            val projY = cenY
+            val lon = baseLon + turn
+            val perspective = maxOf(cos(lon), 0.02f) /
+                maxOf(cos(baseLon), 0.02f)
+            val projX = fc + radius * sin(lon)
+            val projY = cenY + lift
+            val scaleX = perspective.coerceIn(0.02f, 2.4f)
             val eyePath = Path()
             for (i in corrected.indices step 2) {
-                val px = tx(projX + (corrected[i] - cenX))
-                val py = ty(projY + (corrected[i + 1] - cenY))
+                val ox = (corrected[i] - cenX) * scaleX
+                val oy = corrected[i + 1] - cenY
+                val px = tx(projX + ox * erCos - oy * erSin)
+                val py = ty(projY + ox * erSin + oy * erCos)
                 if (i == 0) eyePath.moveTo(px, py) else eyePath.lineTo(px, py)
             }
             eyePath.close()
