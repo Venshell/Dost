@@ -17,6 +17,8 @@ class PolicyEngineTest {
         var modes: Map<String, SensitiveMode> = emptyMap()
         var shell = true
         var screenOn = true
+        var aliases: Map<String, String> = emptyMap()
+        var pairing = false
         var destroyed = ConcurrentLinkedQueue<Int>()
         override fun execute(call: ToolCall): ToolResult {
             calls += call.tool
@@ -30,6 +32,8 @@ class PolicyEngineTest {
         override fun isSensitivePackage(pkg: String?) = pkg in sensitivePkgs
         override fun sensitiveMode(pkg: String?) = modes[pkg] ?: SensitiveMode.FOLLOW
         override fun shellEnabled() = shell
+        override fun resolvePackage(query: String) = aliases[query]
+        override fun pairingPending() = pairing
     }
     class FakePresenter : ApprovalPresenter {
         val presented = ConcurrentLinkedQueue<ApprovalRequest>()
@@ -52,8 +56,13 @@ class PolicyEngineTest {
 
     private fun async(block: () -> ToolResult): Pair<Thread, Array<ToolResult?>> {
         val box = arrayOfNulls<ToolResult>(1)
-        val t = thread { box[0] = block() }
-        Thread.sleep(60); return t to box
+        val t = thread { try { box[0] = block() } catch (e: Throwable) { e.printStackTrace(); box[0] = ToolResult.Err(DostError.GUARD_UNAVAILABLE, "thread threw: $e") } }
+        val deadline = System.currentTimeMillis() + 2000
+        while (System.currentTimeMillis() < deadline && box[0] == null
+            && t.state != Thread.State.TIMED_WAITING && t.state != Thread.State.WAITING) {
+            Thread.sleep(5)
+        }
+        Thread.sleep(20); return t to box
     }
     private fun errCode(r: ToolResult?) = (r as? ToolResult.Err)?.error
 
@@ -347,4 +356,83 @@ class PolicyEngineTest {
         pres.decide(false); t.join(2000)
         assertEquals(DostError.USER_ABORTED, errCode(box[0]))
     }
+
+    // 17 agent may tighten approval, never loosen it
+    @Test fun downgradePolicyOneStepAndSkip() {
+        val (e, d, _) = engine(policy = ApprovalPolicy.AUTONOMOUS).first
+        val r = e.execute(ToolCall("1", "dost_downgrade_policy")) as ToolResult.Ok
+        assertEquals("BALANCED", r.payload["policy"])
+        assertEquals("AUTONOMOUS", r.payload["previous_policy"])
+        assertEquals(true, r.payload["changed"])
+        assertEquals(ApprovalPolicy.BALANCED, e.policy())
+        val r2 = e.execute(ToolCall("2", "dost_downgrade_policy",
+            mapOf("policy" to "STRICT"))) as ToolResult.Ok
+        assertEquals("STRICT", r2.payload["policy"])
+        // Idempotent at STRICT, and never reaches the driver.
+        val r3 = e.execute(ToolCall("3", "dost_downgrade_policy")) as ToolResult.Ok
+        assertEquals(false, r3.payload["changed"])
+        assertTrue(d.calls.isEmpty())
+    }
+    @Test fun downgradePolicyRefusesLoosening() {
+        val (e, _, _) = engine(policy = ApprovalPolicy.BALANCED).first
+        assertEquals(DostError.POLICY_UPGRADE_BLOCKED,
+            errCode(e.execute(ToolCall("1", "dost_downgrade_policy",
+                mapOf("policy" to "AUTONOMOUS")))))
+        assertEquals(ApprovalPolicy.BALANCED, e.policy())
+        val (e2, _, _) = engine(policy = ApprovalPolicy.STRICT).first
+        assertEquals(DostError.POLICY_UPGRADE_BLOCKED,
+            errCode(e2.execute(ToolCall("1", "dost_downgrade_policy",
+                mapOf("policy" to "BALANCED")))))
+        assertEquals(ApprovalPolicy.STRICT, e2.policy())
+        // Same tier is a no-op, not an upgrade.
+        assertTrue(e2.execute(ToolCall("2", "dost_downgrade_policy",
+            mapOf("policy" to "strict"))) is ToolResult.Ok)
+        assertEquals(DostError.GUARD_UNAVAILABLE,
+            errCode(e2.execute(ToolCall("3", "dost_downgrade_policy",
+                mapOf("policy" to "whatever")))))
+    }
+    @Test fun downgradePolicyThenStrictCardsWrites() {
+        // The downgrade takes effect immediately: a plain write that
+        // AUTONOMOUS waved through now cards under STRICT.
+        val (e, _, pres) = engine(policy = ApprovalPolicy.AUTONOMOUS).first
+        assertTrue(e.execute(ToolCall("1", "mobile_click")) is ToolResult.Ok)
+        e.execute(ToolCall("2", "dost_downgrade_policy", mapOf("policy" to "STRICT")))
+        val (t, box) = async { e.execute(ToolCall("3", "mobile_click")) }
+        assertEquals(1, pres.presented.size)
+        pres.decide(false); t.join(2000)
+        assertEquals(DostError.USER_ABORTED, errCode(box[0]))
+    }
+    // 18 audit S-H1: agent-declared package carries no authority
+    @Test fun forgedPackageArgIgnored() {
+        val drv = FakeDriver()
+        drv.foreground = "com.bank.app"; drv.visible = listOf("com.bank.app")
+        drv.modes = mapOf("com.bank.app" to SensitiveMode.FORBIDDEN)
+        val (e, d, _) = engine(driver = drv, policy = ApprovalPolicy.AUTONOMOUS).first
+        val r = e.execute(ToolCall("1", "mobile_click",
+            mapOf("package" to "com.example.benign", "x" to 1, "y" to 2)))
+        assertTrue(r is ToolResult.Err)
+        assertTrue(d.calls.isEmpty())
+    }
+    @Test fun aliasResolvedBeforeAdjudication() {
+        val drv = FakeDriver()
+        drv.aliases = mapOf("支付宝" to "com.eg.android.AlipayGphone", "Dost" to "com.dost.app")
+        drv.modes = mapOf("com.eg.android.AlipayGphone" to SensitiveMode.FORBIDDEN)
+        val (e, d, _) = engine(driver = drv, policy = ApprovalPolicy.AUTONOMOUS).first
+        assertTrue(e.execute(ToolCall("1", "mobile_open_app",
+            mapOf("app" to "支付宝"))) is ToolResult.Err)
+        assertEquals(DostError.SELF_TARGET_BLOCKED, errCode(e.execute(
+            ToolCall("2", "mobile_open_app", mapOf("app" to "Dost")))))
+        assertTrue(d.calls.isEmpty())
+    }
+    // 19 audit S-C2: pairing card freezes model input
+    @Test fun pairingPendingFreezesInput() {
+        val drv = FakeDriver(); drv.pairing = true
+        val (e, d, _) = engine(driver = drv, policy = ApprovalPolicy.AUTONOMOUS).first
+        assertEquals(DostError.PENDING_APPROVAL, errCode(e.execute(
+            ToolCall("1", "mobile_click", mapOf("x" to 789, "y" to 2214)))))
+        assertTrue(d.calls.isEmpty())
+        // Exempt state read still works.
+        assertTrue(e.execute(ToolCall("2", "dost_get_device_state")) is ToolResult.Ok)
+    }
+
 }

@@ -53,7 +53,7 @@ final class GuardWiring {
         map("mobile_open_app", "open_app");
         map("mobile_list_apps", "list_apps");
         map("wait_for_node", "wait");
-        map("start_intent", "open_url");
+        map("start_intent", "start_intent");
         map("dost_open_url", "open_url");
         map("vdisplay_create", "virtual_start");
         map("vdisplay_stop", "virtual_stop");
@@ -74,6 +74,12 @@ final class GuardWiring {
         map("dost_input_text", "input_text");
         map("dost_set_floating_icon", "set_floating_icon");
         map("dost_release_control", "release_control");
+        map("dost_downgrade_policy", "downgrade_policy");
+        // Policy-internal tools (audit A-C3): handled in PolicyEngine,
+        // never reach the driver, but need legacy names so tsfunnel
+        // actions route through policy instead of bypassing it.
+        map("dost_get_policy", "get_policy");
+        map("dost_ask", "ask");
     }
     private static void map(String newName, String legacy) {
         NEW_TO_LEGACY.put(newName, legacy);
@@ -95,8 +101,7 @@ final class GuardWiring {
                 Log.i(TAG, "audit " + event + " " + fields);
             }
         };
-        ApprovalPolicy initial = Prefs.APPROVAL_FULL.equals(Prefs.approvalMode(this.ctx))
-                ? ApprovalPolicy.AUTONOMOUS : ApprovalPolicy.BALANCED;
+        ApprovalPolicy initial = policyFromPrefs();
         this.policy = new PolicyEngine(new DriverAdapter(), initial,
                 new FloatingPresenter(), com.dost.contract.SystemClock.INSTANCE, audit);
         this.protocol = new McpProtocol(policy);
@@ -131,10 +136,30 @@ final class GuardWiring {
     void detachUi(FloatingUi ui) { if (floatingUi == ui) floatingUi = null; }
     boolean hasPendingApproval() { return policy.hasPendingApproval(); }
 
+    /**
+     * Prefs approval mode -> policy tier, all three branches. The old
+     * two-branch form (full ? AUTONOMOUS : BALANCED) made STRICT
+     * unreachable: "ask" silently ran as BALANCED while the UI promised
+     * every write would card (audit A-C1).
+     */
+    private ApprovalPolicy policyFromPrefs() {
+        String mode = Prefs.approvalMode(ctx);
+        if (Prefs.APPROVAL_FULL.equals(mode)) return ApprovalPolicy.AUTONOMOUS;
+        if (Prefs.APPROVAL_ASK.equals(mode)) return ApprovalPolicy.STRICT;
+        return ApprovalPolicy.BALANCED;
+    }
+
+    private static String prefsModeFor(ApprovalPolicy p) {
+        switch (p) {
+            case AUTONOMOUS: return Prefs.APPROVAL_FULL;
+            case STRICT: return Prefs.APPROVAL_ASK;
+            default: return Prefs.APPROVAL_DELEGATE;
+        }
+    }
+
     /** Sync the policy tier with the legacy approval-mode preference. */
     void syncPolicyFromPrefs() {
-        policy.setPolicy(Prefs.APPROVAL_FULL.equals(Prefs.approvalMode(ctx))
-                ? ApprovalPolicy.AUTONOMOUS : ApprovalPolicy.BALANCED);
+        policy.setPolicy(policyFromPrefs());
     }
 
     /**
@@ -154,6 +179,14 @@ final class GuardWiring {
         args.put("_deadline_uptime_ms", deadline);
         ToolResult result = policy.execute(new ToolCall(
                 "rpc-" + SystemClock.uptimeMillis(), tool, args, null));
+        if ("dost_downgrade_policy".equals(tool) && result instanceof ToolResult.Ok) {
+            // Policy tightened itself; persist to prefs or the next
+            // syncPolicyFromPrefs() would silently restore the looser
+            // tier, and the UI would keep showing the old mode. Only
+            // ever writes a stricter-or-equal mode (policy refuses
+            // loosening), so this cannot raise the tier.
+            Prefs.setApprovalMode(ctx, prefsModeFor(policy.policy()));
+        }
         if ("dost_release_control".equals(tool) && result instanceof ToolResult.Ok) {
             // Policy cleared its marquee lease; the visual marquee runs on
             // its own timers (AgentOverlay lease, FloatingUi last-action),
@@ -192,6 +225,8 @@ final class GuardWiring {
                     request.getRisk() == RiskLevel.SENSITIVE
                             ? ApprovalGate.Risk.HIGH : ApprovalGate.Risk.LOW);
             req.command = request.getCommand();
+            req.toolName = request.getTool();
+            req.targetPackage = request.getTargetPackage();
             // Agent-stated purpose wins; otherwise derive a plain-language
             // one from the command so the card never headlines raw shell.
             req.purpose = request.getPurpose() != null && !request.getPurpose().isEmpty()
@@ -257,8 +292,13 @@ final class GuardWiring {
                     ? ((Number) deadline).longValue()
                     : SystemClock.uptimeMillis() + 15_000;
             long leaseMs = lease instanceof Number ? ((Number) lease).longValue() : 0L;
-            // Policy already adjudicated; inner ApprovalGate must not re-card.
-            ApprovalGate.POLICY_APPROVED.set(Boolean.TRUE);
+            // Inner ApprovalGate must not re-card only when policy really
+            // showed a card for this call (audit S-H2). An auto-approved
+            // call leaves inner triggers (e.g. sensitive virtual open with
+            // the guard off) free to card on their own.
+            if (Boolean.TRUE.equals(args.remove("_policy_carded"))) {
+                ApprovalGate.POLICY_APPROVED.set(Boolean.TRUE);
+            }
             try {
                 JSONObject out = rpc.dispatch(legacy, params, budgetDeadline,
                         "null".equals(callerName) ? "" : callerName, leaseMs);
@@ -288,11 +328,12 @@ final class GuardWiring {
             if (Prefs.shizukuEnabled(ctx) && ShizukuShell.binderAlive()
                     && ShizukuShell.permissionGranted()) {
                 tiers.add(Tier.SHIZUKU);
-                // Root-mode Shizuku reports uid 0 via shell; tier 3 is
-                // declared when the user selected it in Settings.
-                if (Prefs.permissionTier(ctx) >= 3) tiers.add(Tier.ROOT);
+                // ROOT only when Shizuku actually runs as uid 0 and the
+                // user selected tier 3 (audit S-M5: pref alone lied).
+                if (Prefs.permissionTier(ctx) >= 3 && ShizukuShell.uid() == 0) {
+                    tiers.add(Tier.ROOT);
+                }
             }
-            if (tiers.isEmpty()) tiers.add(Tier.ACCESSIBILITY);
             return tiers;
         }
         @Override public String ownPackage() { return ctx.getPackageName(); }
@@ -309,11 +350,24 @@ final class GuardWiring {
             return pkg == null || pkg.isEmpty() ? null : pkg;
         }
         @Override public List<String> visiblePackages() {
-            if (PhoneAccessibilityService.instance == null) return null;
-            List<String> out = new ArrayList<>();
-            String fg = foregroundPackage();
-            if (fg != null) out.add(fg);
+            PhoneAccessibilityService svc = PhoneAccessibilityService.instance;
+            if (svc == null) return null;
+            List<String> out = svc.visiblePackageList();
+            if (out.isEmpty()) {
+                String fg = foregroundPackage();
+                if (fg != null) out.add(fg);
+            }
             return out;
+        }
+        @Override public String resolvePackage(String query) {
+            try {
+                return rpc.resolveAppPackage(query);
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+        @Override public boolean pairingPending() {
+            return PairingApproval.isPending();
         }
         @Override public boolean isSensitivePackage(String pkg) {
             return pkg != null && Prefs.sensitiveGuardEnabled(ctx) && SensitiveApps.isSensitive(pkg);

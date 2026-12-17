@@ -37,7 +37,11 @@ import org.json.JSONObject;
 
 public class BridgeService extends Service {
     private static final String TAG = "Dost";
-    public static final String PACKAGE = "com.dost.driver";
+    /** Own applicationId (app/build.gradle.kts). Audit S-C1: this was
+     *  "com.dost.driver" (the library package), which silently disabled
+     *  own-window guard, pairing-code redaction and own-notification
+     *  exclusion. Must stay equal to the installed package name. */
+    public static final String PACKAGE = "com.dost.app";
     /** Restart tsfunnel even when hostname and auth key are unchanged (the UI's explicit restart). */
     public static final String EXTRA_FORCE_RESTART = "force_restart";
     public static final String CHANNEL_ID = "dost_channel";

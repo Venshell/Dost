@@ -1773,7 +1773,20 @@ final class FloatingUi {
             card.addView(title);
 
             TextView meta = new TextView(service);
-            meta.setText(req.sourceLabel);
+            // Immutable identifiers first (audit S-H5): tool and target
+            // package are set by policy, not by the agent's card copy.
+            StringBuilder metaText = new StringBuilder();
+            if (req.toolName != null) metaText.append(req.toolName);
+            if (req.targetPackage != null && !req.targetPackage.isEmpty()) {
+                if (metaText.length() > 0) metaText.append(" · ");
+                metaText.append(req.targetPackage);
+            }
+            if (metaText.length() > 0) metaText.append(" · ");
+            metaText.append(req.sourceLabel);
+            if (req.command != null && req.command.length() >= 4000) {
+                metaText.append(" · 命令过长已截断显示");
+            }
+            meta.setText(metaText.toString());
             meta.setTextColor(0xFF9AA4B0);
             meta.setTextSize(12);
             card.addView(meta);

@@ -39,6 +39,7 @@ var errorHints = map[string]string{
 	"operation_id_conflict":          "Nothing was sent. This operation_id was already used for a different reply. Use a new operation_id for each new message, and repeat an id only to retry the very same call.",
 	"blocked_notification":           "A notification from an app protected by Sensitive App Guard is showing (notification shade, lock screen or a banner), so no screenshot is taken. mobile_snapshot still reads this screen with that notification left out. Close the shade or wait for the banner to go, then retry.",
 	"protected_ui":                   "Leave this screen with mobile_press_button home or mobile_open_app. Its tree can still be read with mobile_snapshot; the pairing code is never included.",
+	"ERR_POLICY_UPGRADE_BLOCKED":     "Agents can only tighten the approval policy. Ask the user to loosen it in Dost Settings if that is what they want.",
 	"paused":                         "Dost is paused on the phone. Ask the user to tap Resume in the Dost app.",
 }
 

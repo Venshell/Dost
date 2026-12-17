@@ -17,6 +17,7 @@ enum class DostError(val code: String) {
     SELF_TARGET_BLOCKED("ERR_SELF_TARGET_BLOCKED"),
     GUARD_UNAVAILABLE("ERR_GUARD_UNAVAILABLE"),
     ESTOP_LOCKED("ERR_ESTOP_LOCKED"),
+    POLICY_UPGRADE_BLOCKED("ERR_POLICY_UPGRADE_BLOCKED"),
 }
 
 data class ToolSpec(
@@ -47,6 +48,12 @@ interface Driver {
     fun isSensitivePackage(pkg: String?): Boolean = false
     fun sensitiveMode(pkg: String?): SensitiveMode = SensitiveMode.FOLLOW
     fun shellEnabled(): Boolean = false
+    /** Resolve an app name/alias to a package for policy adjudication;
+     *  null when unresolvable. Policy must adjudicate the resolved
+     *  package, never the agent's spelling (audit S-H1). */
+    fun resolvePackage(query: String): String? = null
+    /** A pairing approval card is waiting: model input freezes (S-C2). */
+    fun pairingPending(): Boolean = false
 }
 
 /** Single interception point: :protocol may only talk to this, never to Driver. */

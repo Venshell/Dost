@@ -595,6 +595,17 @@ public class PhoneAccessibilityService extends AccessibilityService {
      * filter by display id; before that every window is on display 0 anyway.
      */
     List<AccessibilityWindowInfo> windowsForDisplay(int displayId) {
+        return windowsForDisplay(displayId, false);
+    }
+
+    /**
+     * @param includeOwnOverlay guard checks (rejectIfCovered) must see
+     *        Dost's own touchable overlays — approval/pairing card, ball,
+     *        preview — or a coordinate gesture lands on them unseen
+     *        (audit S-C2). Tree/snapshot callers keep them excluded so
+     *        the agent never reads its own card as screen content.
+     */
+    List<AccessibilityWindowInfo> windowsForDisplay(int displayId, boolean includeOwnOverlay) {
         try {
             List<AccessibilityWindowInfo> ws;
             if (Build.VERSION.SDK_INT >= 30) {
@@ -611,7 +622,7 @@ public class PhoneAccessibilityService extends AccessibilityService {
             List<AccessibilityWindowInfo> filtered = new ArrayList<>(ws.size());
             for (AccessibilityWindowInfo w : ws) {
                 int wid = Build.VERSION.SDK_INT >= 30 ? w.getDisplayId() : Display.DEFAULT_DISPLAY;
-                if (wid == displayId && !isOwnOverlay(w)) filtered.add(w);
+                if (wid == displayId && (includeOwnOverlay || !isOwnOverlay(w))) filtered.add(w);
             }
             return filtered;
         } catch (Exception e) {
@@ -705,6 +716,16 @@ public class PhoneAccessibilityService extends AccessibilityService {
         return foregroundPackage(windowsSafe());
     }
 
+    /** Packages of every main-display window (policy target authority). */
+    public java.util.List<String> visiblePackageList() {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        for (AccessibilityWindowInfo w : windowsSafe()) {
+            String pkg = windowPackage(w);
+            if (pkg != null && !pkg.isEmpty()) out.add(pkg);
+        }
+        return new ArrayList<>(out);
+    }
+
     private static String windowTypeName(int type) {
         switch (type) {
             case AccessibilityWindowInfo.TYPE_APPLICATION:
@@ -782,6 +803,22 @@ public class PhoneAccessibilityService extends AccessibilityService {
      * @param allowIme whether touching the keyboard is acceptable
      */
     private void rejectIfCovered(int x, int y, int nodeWindowId, boolean allowIme) throws BridgeException {
+        // Own touchable overlays count as covering (audit S-C2): a gesture
+        // aimed under the approval/pairing card, ball or preview must be
+        // refused, never delivered to Dost's own buttons. The marquee is
+        // a full-screen NOT_TOUCHABLE layer, so a near-full-screen own
+        // overlay is skipped rather than blocking every gesture.
+        int[] screen = screenSize();
+        long screenArea = (long) screen[0] * screen[1];
+        for (AccessibilityWindowInfo w : windowsForDisplay(Display.DEFAULT_DISPLAY, true)) {
+            if (!isOwnOverlay(w) || !windowContains(w, x, y)) continue;
+            Rect b = new Rect();
+            w.getBoundsInScreen(b);
+            if (screenArea > 0 && (long) b.width() * b.height() >= screenArea * 95 / 100) continue;
+            throw BridgeException.guarded("protected_ui",
+                    "Point (" + x + "," + y + ") is on Dost's own overlay "
+                            + "(approval card, ball or preview); refusing to tap it.");
+        }
         AccessibilityWindowInfo top = null;
         for (AccessibilityWindowInfo w : windowsSafe()) { // topmost first
             if (windowContains(w, x, y)) {
@@ -1843,6 +1880,13 @@ public class PhoneAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo target = nodeId != null
                 ? resolveNode(nodeId)
                 : resolveSelector(text, resId, longClick, p);
+        // Node actions bypass rejectIfCovered, so refuse Dost's own nodes
+        // here directly (audit S-C2): no performAction on own UI/overlay.
+        CharSequence targetPkg = target.getPackageName();
+        if (targetPkg != null && BridgeService.PACKAGE.contentEquals(targetPkg)) {
+            throw BridgeException.guarded("protected_ui",
+                    "Dost's own UI cannot be operated remotely.");
+        }
         if (!target.isEnabled()) {
             throw BridgeException.notSent("node_disabled", "The target is disabled.").withScreen();
         }

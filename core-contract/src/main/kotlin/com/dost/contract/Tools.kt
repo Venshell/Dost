@@ -23,6 +23,7 @@ object ToolRegistry {
         ToolSpec("dost_get_notifications", RiskLevel.SENSITIVE, t1),
         ToolSpec("dost_ask", RiskLevel.WRITE, t1),
         ToolSpec("dost_release_control", RiskLevel.WRITE, t1),
+        ToolSpec("dost_downgrade_policy", RiskLevel.WRITE, t1),
         // M2: legacy fork actions get registry entries so every RPC is gated.
         ToolSpec("dost_shell", RiskLevel.SENSITIVE, t2),
         ToolSpec("dost_ui_dump", RiskLevel.SENSITIVE, t2),

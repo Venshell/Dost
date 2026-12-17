@@ -39,6 +39,34 @@ final class PairingApproval {
     }
 
     private static final AtomicReference<Pending> pending = new AtomicReference<>();
+    /** Floating-card request currently up (single-flight, audit S-M1). */
+    private static final AtomicReference<ApprovalGate.Request> floating =
+            new AtomicReference<>();
+    private static final java.util.concurrent.atomic.AtomicBoolean inFlight =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    static final int OUTCOME_APPROVED = 1;
+    static final int OUTCOME_DENIED = 2;
+    static final int OUTCOME_BUSY = 3;
+    static final int OUTCOME_UNAVAILABLE = 4;
+
+    /** True while any pairing card waits: policy freezes model input. */
+    static boolean isPending() {
+        return inFlight.get();
+    }
+
+    /** Emergency stop: deny and dismiss any waiting pairing card. */
+    static void cancelPending() {
+        Pending p = pending.get();
+        if (p != null) {
+            p.approved = false;
+            p.latch.countDown();
+        }
+        ApprovalGate.Request req = floating.get();
+        if (req != null && req.dismissUi != null) {
+            try { req.dismissUi.run(); } catch (Throwable ignored) {}
+        }
+    }
 
     private PairingApproval() {}
 
@@ -61,15 +89,30 @@ final class PairingApproval {
      * explicit approval; deny, timeout and unavailable UI all fail closed.
      */
     static boolean request(Context ctx, String clientName) {
-        String name = clientName == null || clientName.isBlank() ? "Agent" : clientName.trim();
-        FloatingUi ui = ApprovalGate.get().currentUi();
-        boolean canOverlay = ui != null
-                && (Settings.canDrawOverlays(ctx)
-                        || PhoneAccessibilityService.instance != null);
-        if (canOverlay) {
-            return requestFloating(ui, name);
+        return requestOutcome(ctx, clientName) == OUTCOME_APPROVED;
+    }
+
+    static int requestOutcome(Context ctx, String clientName) {
+        // One pairing decision at a time, floating or in-app: concurrent
+        // /pair requests used to stack cards and both mint tokens.
+        if (!inFlight.compareAndSet(false, true)) return OUTCOME_BUSY;
+        try {
+            String name = clientName == null || clientName.isBlank()
+                    ? "Agent" : clientName.trim();
+            FloatingUi ui = ApprovalGate.get().currentUi();
+            boolean canOverlay = ui != null
+                    && (Settings.canDrawOverlays(ctx)
+                            || PhoneAccessibilityService.instance != null);
+            if (canOverlay) {
+                return requestFloating(ui, name)
+                        ? OUTCOME_APPROVED : OUTCOME_DENIED;
+            }
+            return requestInApp(ctx, name)
+                    ? OUTCOME_APPROVED : OUTCOME_DENIED;
+        } finally {
+            inFlight.set(false);
+            floating.set(null);
         }
-        return requestInApp(ctx, name);
     }
 
     private static boolean requestFloating(FloatingUi ui, String name) {
@@ -79,6 +122,8 @@ final class PairingApproval {
                 "批准即完成配对；拒绝则什么都不会发生。",
                 "配对请求",
                 ApprovalGate.Risk.HIGH);
+        req.toolName = "pairing";
+        floating.set(req);
         CountDownLatch latch = new CountDownLatch(1);
         AtomicReference<String> outcome = new AtomicReference<>("unavailable");
         try {

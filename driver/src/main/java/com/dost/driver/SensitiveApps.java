@@ -53,6 +53,25 @@ final class SensitiveApps {
         "com.revolut.revolut",
         "com.transferwise.android",
         "com.kakaopay.app",
+        // China payments / banking / messaging-with-payment (audit S-M3:
+        // the list was Western/Korean only while the alias table already
+        // resolved these names for the virtual display).
+        "com.eg.android.AlipayGphone",
+        "com.tencent.mm",
+        "com.unionpay",
+        "com.icbc.*",
+        "com.ccb.*",
+        "com.abchina.*",
+        "com.boc.*",
+        "com.bankcomm.*",
+        "com.cmbchina.*",
+        "com.psbc.*",
+        "com.spdb.*",
+        "com.cib.*",
+        "com.cebbank.*",
+        "com.hxb.*",
+        "com.citicbank.*",
+        "com.pingan.*",
         // Crypto
         "com.coinbase.android",
         "io.metamask",

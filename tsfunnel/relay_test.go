@@ -108,4 +108,23 @@ func TestRelayConfigFromEnv(t *testing.T) {
 	if _, ok := relayConfigFromEnv(); ok {
 		t.Error("short key accepted")
 	}
+	t.Setenv("RELAY_DEVICE_KEY", "012345678901234567890123")
+	// Plain http/ws would expose tokens and screen data on the relay
+	// hop; both spellings are refused, never downgraded to (S-H8).
+	for _, base := range []string{"http://api.example.top/pod", "ws://api.example.top/pod"} {
+		t.Setenv("RELAY_BASE", base)
+		if _, ok := relayConfigFromEnv(); ok {
+			t.Errorf("cleartext relay base %q accepted", base)
+		}
+	}
+	// wss:// is the socket spelling of the same endpoint; the public
+	// base agents see stays https.
+	t.Setenv("RELAY_BASE", "wss://api.example.top/pod")
+	cfg, ok = relayConfigFromEnv()
+	if !ok {
+		t.Fatal("wss relay base rejected")
+	}
+	if cfg.base != "https://api.example.top/pod" || cfg.wsURL != "wss://api.example.top/pod/_ws" {
+		t.Errorf("wss base normalized to base=%s wsURL=%s", cfg.base, cfg.wsURL)
+	}
 }

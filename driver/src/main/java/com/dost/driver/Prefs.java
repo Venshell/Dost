@@ -187,6 +187,7 @@ final class Prefs {
                                 System.currentTimeMillis() + PAIR_LINK_TTL_MS)
                         .apply();
             }
+            pairLinkTokenForRedaction = token;
             return token;
         }
     }
@@ -254,11 +255,19 @@ final class Prefs {
      * code, and the webhook URL and signing secret. A webhook URL often carries
      * a token of its own, and the secret lets its holder forge deliveries.
      */
+    /** Current pairing-link token, remembered for redaction (audit S-C1). */
+    private static volatile String pairLinkTokenForRedaction = "";
+    private static final java.util.regex.Pattern PAIR_LINK_PATTERN =
+            java.util.regex.Pattern.compile("(/pair\\?t=)[A-Za-z0-9_\\-]{16,}");
+
     public static String redactOwnSecrets(String s) {
         if (s == null || s.isEmpty()) return s;
         for (String secret : webhookRedactions) {
             if (s.contains(secret)) s = s.replace(secret, "[hidden]");
         }
+        String tok = pairLinkTokenForRedaction;
+        if (!tok.isEmpty() && s.contains(tok)) s = s.replace(tok, "[hidden]");
+        s = PAIR_LINK_PATTERN.matcher(s).replaceAll("$1[hidden]");
         return redactPairingCode(redactRelayKey(s));
     }
 
@@ -321,10 +330,13 @@ final class Prefs {
     }
 
     public static String approvalMode(Context ctx) {
+        // Default is delegate/BALANCED, matching the UI badge (audit A-C1:
+        // unset used to read as ask while onboarding called delegate the
+        // default, so the two disagreed until the user picked something).
         String mode = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_APPROVAL_MODE, APPROVAL_ASK);
-        return APPROVAL_DELEGATE.equals(mode) || APPROVAL_FULL.equals(mode)
-                ? mode : APPROVAL_ASK;
+                .getString(KEY_APPROVAL_MODE, APPROVAL_DELEGATE);
+        return APPROVAL_ASK.equals(mode) || APPROVAL_FULL.equals(mode)
+                ? mode : APPROVAL_DELEGATE;
     }
 
     public static void setApprovalMode(Context ctx, String mode) {
@@ -644,15 +656,14 @@ final class Prefs {
 
     /**
      * Whether the agent may run arbitrary shell commands (dost_shell).
-     * Spec default is off, but an unset pref on an install that already
-     * enabled Shizuku counts as on: those users already rely on shell and
-     * an update must not silently take it away. Fresh installs (Shizuku
-     * still off) read false, and any explicit Settings choice is stored
-     * and wins from then on.
+     * Default OFF (audit S-H3): the old grandfather rule treated "Shizuku
+     * enabled" as shell consent, so every new tier 2/3 user got arbitrary
+     * shell without ever seeing the switch. Only an explicit Settings
+     * opt-in turns it on now; existing users who relied on the implicit
+     * on must flip the switch once (visible state, not silent loss).
      */
     public static boolean genericShell(Context ctx) {
         SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        if (!sp.contains(KEY_GENERIC_SHELL)) return shizukuEnabled(ctx);
         return sp.getBoolean(KEY_GENERIC_SHELL, false);
     }
 

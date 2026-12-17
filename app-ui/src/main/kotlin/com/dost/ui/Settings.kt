@@ -492,8 +492,9 @@ private fun GenericShellDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         title = { Text("开启通用命令执行？") },
         text = {
             Text(
-                "开启后，agent 可执行任意 shell 命令。守卫仍禁止读取 Dost 自身密钥、" +
-                    "禁止操作 Dost 自身，急停永远生效。关闭即时生效。",
+                "开启后，agent 可执行任意 shell 命令。守卫会拦截读取 Dost 自身数据、" +
+                    "禁止操作 Dost 自身，急停永远生效；但这只是纵深防御——" +
+                    "root 档下 shell 等于全机权限，黑名单拦不住所有写法。关闭即时生效。",
                 style = MaterialTheme.typography.bodyMedium,
             )
         },

@@ -341,11 +341,15 @@
         "name": "dost_reply_notification"
       },
       {
-        "description": "Run a shell command on the phone through the optional Shizuku backend (shell uid, no root). Only works when the user enabled Shizuku in Dost Settings and granted permission; otherwise not_sent with shizuku_disabled / shizuku_unavailable / shizuku_permission_denied. Returns exit_code, stdout, stderr (each capped, truncated:true when cut) and timed_out. Pause and Sensitive App Guard still apply. Prefer the dedicated tools when they can do the job; this is for what they cannot reach.",
+        "description": "Run a shell command on the phone through the optional Shizuku backend (shell uid, no root). Only works when the user enabled Shizuku in Dost Settings and granted permission; otherwise not_sent with shizuku_disabled / shizuku_unavailable / shizuku_permission_denied. Returns exit_code, stdout, stderr (each capped, truncated:true when cut) and timed_out. Pause and Sensitive App Guard still apply. Prefer the dedicated tools when they can do the job; this is for what they cannot reach. Always pass purpose: the plain-language final goal, shown as the approval-card headline so the user can judge without reading shell.",
         "inputSchema": {
           "properties": {
             "command": {
               "description": "Shell command, run with sh -c.",
+              "type": "string"
+            },
+            "purpose": {
+              "description": "Final purpose in plain language, in the user's language, e.g. \"卸载某个应用\". Shown on the approval card; the raw statement may be hidden at the user's simple detail level.",
               "type": "string"
             },
             "timeout_ms": {
@@ -664,6 +668,96 @@
           "type": "object"
         },
         "name": "dost_release_control"
+      },
+      {
+        "description": "Tighten the approval policy yourself: AUTONOMOUS -> BALANCED -> STRICT (skipping a step is allowed; no policy argument means one step stricter). Use it when handing control back or when the user asks for more confirmation, e.g. over voice. This only ever tightens: asking for a looser policy than the current one is refused with ERR_POLICY_UPGRADE_BLOCKED — only the user can loosen it, in Dost Settings. Idempotent at the target. Returns policy, previous_policy and changed.",
+        "inputSchema": {
+          "properties": {
+            "policy": {
+              "description": "Target policy, must be stricter than or equal to the current one. Omit for one step stricter.",
+              "enum": [
+                "STRICT",
+                "BALANCED",
+                "AUTONOMOUS"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "description": "Optional short reason, recorded in the audit log.",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "name": "dost_downgrade_policy"
+      },
+      {
+        "description": "Read the current approval boundary before driving: policy (STRICT, BALANCED or AUTONOMOUS), available_tiers, shell_enabled, the approval-card timing rules, and guard_state. Read-only, takes no screen lease, and answers even while an approval card is pending, so you can check why a call carded instead of guessing. Refused only while the emergency stop is locked.",
+        "inputSchema": {
+          "properties": {},
+          "type": "object"
+        },
+        "name": "dost_get_policy"
+      },
+      {
+        "description": "Ask the user a yes/no question on an approval card and wait for the answer. This always cards, even under AUTONOMOUS — use it before an irreversible or ambiguous step instead of guessing. Approved returns answer:\"approved\"; rejected or timed out returns an error and nothing else runs. The wait is timeout_sec, clamped to 60-300 seconds (default 60); an untouched card denies by default at the deadline. Write title/question/consequence in the user's language, stating the final purpose plainly.",
+        "inputSchema": {
+          "properties": {
+            "consequence": {
+              "description": "What happens if the user approves (and what does not happen if they refuse).",
+              "type": "string"
+            },
+            "detail": {
+              "description": "Card body with the specifics the user needs to judge. Defaults to question.",
+              "type": "string"
+            },
+            "question": {
+              "description": "The yes/no question being asked.",
+              "type": "string"
+            },
+            "source_label": {
+              "description": "Where this comes from, shown on the card (e.g. the app or task name).",
+              "type": "string"
+            },
+            "timeout_sec": {
+              "description": "How long to wait for an answer, clamped to 60-300. Default 60.",
+              "type": "integer"
+            },
+            "title": {
+              "description": "Card headline: the final purpose in plain language. Defaults to the tool name, so pass one.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "type": "object"
+        },
+        "name": "dost_ask"
+      },
+      {
+        "description": "Open a URL or app deep link as an intent, through the sensitive path: it cards for approval under BALANCED and STRICT, and high-risk targets (accessibility, install, VPN, device-admin and similar system pages) card even under AUTONOMOUS. intent:, file: and content: URLs are always refused, and targeting Dost itself is blocked. App schemes (e.g. geo: or spotify:) need allow_deep_link:true. Returns the resulting screen, like dost_open_url.",
+        "inputSchema": {
+          "properties": {
+            "allow_deep_link": {
+              "description": "Allow a non-http(s) app scheme.",
+              "type": "boolean"
+            },
+            "return_tree": {
+              "description": "Default true: wait for the screen to settle and return the fresh tree. false returns immediately without one.",
+              "type": "boolean"
+            },
+            "url": {
+              "description": "URL or deep link to open, with scheme (e.g. https://… or geo:…).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "type": "object"
+        },
+        "name": "start_intent"
       }
     ]
   }

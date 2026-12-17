@@ -1,15 +1,16 @@
 package main
 
 // mcpInstructions is sent once at initialize; keep it within 150 words.
-const mcpInstructions = "Dost drives a real Android phone. " +
-	"Input tools return `outcome`: `sent` (delivered once), `not_sent` (rejected before delivery; fix the `error_code`/`hint`, then retry) or `unknown` (may have been delivered: check the screen or `dost_get_device_state.last_actions` first, never blindly resend). " +
+const mcpInstructions = "Dost drives a real Android phone. Read `dost_get_policy` before driving. " +
+	"Input tools return `outcome`: `sent` (delivered once), `not_sent` (rejected before delivery; fix `error_code`/`hint`, retry) or `unknown` (may have been delivered: check the screen or `dost_get_device_state.last_actions`, never blindly resend). " +
 	"Screens come as a compact tree, one line per node: `[node_id] Class \"text\" #res_id flags [l,t,r,b]`. " +
-	"Input tools already return the settled tree (`return_tree:false` skips it), so do not call `mobile_snapshot` after them. " +
-	"A `node_id` is valid only for the latest tree; an old one fails with `stale_node` plus a fresh tree. " +
-	"Use `wait_for_node` instead of polling, and `mobile_swipe` with `until_text` to find off-screen items. " +
-	"`mobile_type` replaces the field text and reports `value_before`. " +
+	"Input tools return the settled tree (`return_tree:false` skips it); do not call `mobile_snapshot` after them. " +
+	"`node_id`s are valid only for the latest tree; an old one fails `stale_node` with a fresh tree. " +
+	"Use `wait_for_node` instead of polling; `mobile_swipe` `until_text` finds off-screen items. " +
+	"`mobile_type` replaces field text, reporting `value_before`. " +
 	"`dost_reply_notification` answers without opening the app; an identical reply within 60s is refused unless `allow_duplicate`, and `operation_id` makes retries idempotent. " +
-	"When you stop driving, call `dost_release_control` so the marquee turns off at once."
+	"When done driving, call `dost_release_control` to turn the marquee off at once. " +
+	"You may tighten approval yourself with `dost_downgrade_policy`; only the user can loosen it."
 
 type toolSpec struct {
 	action   string
@@ -52,6 +53,24 @@ var toolActions = map[string]toolSpec{
 	// Signal-only: turns the marquee off now. screenNone so releasing
 	// never lights the indicator it exists to extinguish.
 	"dost_release_control": {"release_control", true, screenNone},
+	// Tightening approval only; policy refuses loosening. screenNone:
+	// no input is delivered, and it must work while a card is pending.
+	"dost_downgrade_policy": {"downgrade_policy", true, screenNone},
+	// Policy surface (audit A-C3): these three were implemented in
+	// policy but never exposed here, so agents could not read the
+	// boundary, ask, or start an intent through MCP.
+	// Read-only and freeze-exempt in policy: a read-only token may
+	// call it, and it answers while an approval card is pending.
+	"dost_get_policy": {"get_policy", false, screenNone},
+	// Always cards, even under AUTONOMOUS. Mutating so a read-only
+	// token cannot pop cards on the user's phone; screenNone because
+	// the card is the whole effect and no input is delivered.
+	"dost_ask": {"ask", true, screenNone},
+	// Distinct phone action from dost_open_url so policy can tell
+	// them apart; policy classifies start_intent SENSITIVE, so it
+	// cards under BALANCED/STRICT and for high-risk targets even
+	// under AUTONOMOUS.
+	"start_intent": {"start_intent", true, screenControl},
 }
 
 // readOnlyTools is the tool list for a token without the control scope.
@@ -348,6 +367,40 @@ var mcpTools = []map[string]any{
 		"description": "Signal that you are done driving for now: turns the on-screen marquee (the '<agent> 正在操控' border) off immediately instead of waiting for its lease to expire. Call it whenever you know you will not call another tool next — task finished, waiting on the user, handing back. Idempotent, takes no screen lease, and does not stop the virtual display (vdisplay_stop does that). The next input tool lights the marquee again. Results carry _meta.active_signals.marquee_active so you can confirm it went off.",
 		"inputSchema": schema(nil, map[string]any{
 			"reason": prop("string", "Optional short reason, recorded in the audit log (e.g. \"task done\")."),
+		}),
+	},
+	{
+		"name":        "dost_downgrade_policy",
+		"description": "Tighten the approval policy yourself: AUTONOMOUS -> BALANCED -> STRICT (skipping a step is allowed; no policy argument means one step stricter). Use it when handing control back or when the user asks for more confirmation, e.g. over voice. This only ever tightens: asking for a looser policy than the current one is refused with ERR_POLICY_UPGRADE_BLOCKED — only the user can loosen it, in Dost Settings. Idempotent at the target. Returns policy, previous_policy and changed.",
+		"inputSchema": schema(nil, map[string]any{
+			"policy": enumProp("Target policy, must be stricter than or equal to the current one. Omit for one step stricter.", "STRICT", "BALANCED", "AUTONOMOUS"),
+			"reason": prop("string", "Optional short reason, recorded in the audit log."),
+		}),
+	},
+	{
+		"name":        "dost_get_policy",
+		"description": "Read the current approval boundary before driving: policy (STRICT, BALANCED or AUTONOMOUS), available_tiers, shell_enabled, the approval-card timing rules, and guard_state. Read-only, takes no screen lease, and answers even while an approval card is pending, so you can check why a call carded instead of guessing. Refused only while the emergency stop is locked.",
+		"inputSchema": schema(nil, map[string]any{}),
+	},
+	{
+		"name":        "dost_ask",
+		"description": "Ask the user a yes/no question on an approval card and wait for the answer. This always cards, even under AUTONOMOUS — use it before an irreversible or ambiguous step instead of guessing. Approved returns answer:\"approved\"; rejected or timed out returns an error and nothing else runs. The wait is timeout_sec, clamped to 60-300 seconds (default 60); an untouched card denies by default at the deadline. Write title/question/consequence in the user's language, stating the final purpose plainly.",
+		"inputSchema": schema([]string{"question"}, map[string]any{
+			"title":        prop("string", "Card headline: the final purpose in plain language. Defaults to the tool name, so pass one."),
+			"detail":       prop("string", "Card body with the specifics the user needs to judge. Defaults to question."),
+			"question":     prop("string", "The yes/no question being asked."),
+			"consequence":  prop("string", "What happens if the user approves (and what does not happen if they refuse)."),
+			"source_label": prop("string", "Where this comes from, shown on the card (e.g. the app or task name)."),
+			"timeout_sec":  prop("integer", "How long to wait for an answer, clamped to 60-300. Default 60."),
+		}),
+	},
+	{
+		"name":        "start_intent",
+		"description": "Open a URL or app deep link as an intent, through the sensitive path: it cards for approval under BALANCED and STRICT, and high-risk targets (accessibility, install, VPN, device-admin and similar system pages) card even under AUTONOMOUS. intent:, file: and content: URLs are always refused, and targeting Dost itself is blocked. App schemes (e.g. geo: or spotify:) need allow_deep_link:true. Returns the resulting screen, like dost_open_url.",
+		"inputSchema": schema([]string{"url"}, map[string]any{
+			"url":             prop("string", "URL or deep link to open, with scheme (e.g. https://… or geo:…)."),
+			"allow_deep_link": prop("boolean", "Allow a non-http(s) app scheme."),
+			"return_tree":     returnTreeProp,
 		}),
 	},
 }

@@ -50,17 +50,31 @@ func relayConfigFromEnv() (relayConfig, bool) {
 	id := strings.TrimSpace(os.Getenv("RELAY_DEVICE_ID"))
 	key := os.Getenv("RELAY_DEVICE_KEY")
 	u, err := url.Parse(base)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
-		id == "" || len(key) < 24 {
+	if err != nil || u.Host == "" || id == "" || len(key) < 24 {
+		emit("RELAY_ERROR=invalid relay configuration")
+		return relayConfig{}, false
+	}
+	// Plain http/ws is refused outright (audit S-H8): the relay carries
+	// OAuth bearer tokens, pairing codes, screenshots and shell
+	// commands, and the device key rides in the dial header, so a
+	// cleartext hop would hand all of it to anyone on the path. The
+	// base is the public https URL agents see; wss:// is accepted and
+	// normalized to it, and the socket always dials wss.
+	switch u.Scheme {
+	case "https":
+	case "wss":
+		httpsBase := *u
+		httpsBase.Scheme = "https"
+		base = strings.TrimSuffix(httpsBase.String(), "/")
+	case "http", "ws":
+		emit("RELAY_ERROR=relay base must use https (wss); plain http/ws is refused")
+		return relayConfig{}, false
+	default:
 		emit("RELAY_ERROR=invalid relay configuration")
 		return relayConfig{}, false
 	}
 	ws := *u
-	if u.Scheme == "https" {
-		ws.Scheme = "wss"
-	} else {
-		ws.Scheme = "ws"
-	}
+	ws.Scheme = "wss"
 	ws.Path = strings.TrimSuffix(u.Path, "/") + "/_ws"
 	return relayConfig{base: base, wsURL: ws.String(), deviceID: id, key: key}, true
 }

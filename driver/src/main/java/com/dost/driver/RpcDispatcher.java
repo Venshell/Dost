@@ -36,13 +36,13 @@ final class RpcDispatcher {
     /** Where the RPC handler puts the calling client's id among an action's parameters. */
     static final String PARAM_CALLER_ID = "_caller_id";
     private static final Set<String> MUTATING = new HashSet<>(Arrays.asList(
-            "click", "type", "scroll", "global_action", "open_app", "open_url", "reply_notification",
+            "click", "type", "scroll", "global_action", "open_app", "open_url", "start_intent", "reply_notification",
             "shell", "ui_dump", "input_text",
             "virtual_start", "virtual_status", "virtual_open_app", "virtual_screenshot",
             "virtual_click", "virtual_swipe", "virtual_key", "virtual_stop",
             "virtual_tree", "virtual_type", "virtual_wait_for_change", "set_floating_icon"));
     private static final Set<String> OVERLAY_ACTIONS = new HashSet<>(Arrays.asList(
-            "get_tree", "screenshot", "wait", "click", "type", "scroll", "global_action", "open_app", "open_url",
+            "get_tree", "screenshot", "wait", "click", "type", "scroll", "global_action", "open_app", "open_url", "start_intent",
             "shell", "ui_dump", "input_text"));
 
     /** Actions that capture or touch whatever is on screen right now. */
@@ -320,8 +320,15 @@ final class RpcDispatcher {
             if (!Prefs.validPairingLinkToken(ctx, p.optString("token"))) {
                 return new JSONObject().put("approved", false).put("error", "invalid_token");
             }
-            boolean approved = PairingApproval.request(ctx, p.optString("client_name"));
-            if (approved) Prefs.rotatePairingLinkToken(ctx);
+            int outcome = PairingApproval.requestOutcome(ctx, p.optString("client_name"));
+            boolean approved = outcome == PairingApproval.OUTCOME_APPROVED;
+            // One-time means one decision (audit S-M1): burn the token on
+            // deny/timeout too, not only on approval. A busy rejection
+            // (another card already up) does not burn the pending link.
+            if (outcome == PairingApproval.OUTCOME_APPROVED
+                    || outcome == PairingApproval.OUTCOME_DENIED) {
+                Prefs.rotatePairingLinkToken(ctx);
+            }
             return new JSONObject().put("approved", approved)
                     .put("error", approved ? "" : "denied");
         }
@@ -390,7 +397,7 @@ final class RpcDispatcher {
             return openApp(p);
         }
 
-        if ("open_url".equals(action)) {
+        if ("open_url".equals(action) || "start_intent".equals(action)) {
             return openUrl(p);
         }
 
@@ -1263,6 +1270,25 @@ final class RpcDispatcher {
         }
     }
 
+    /**
+     * Policy-side resolution (audit S-H1): alias/label/package -> package,
+     * null when unresolvable. Same resolution openApp will use, so policy
+     * adjudicates the real target.
+     */
+    String resolveAppPackage(String appQuery) {
+        if (appQuery == null || appQuery.trim().isEmpty()) return null;
+        try {
+            String alias = virtualAppAlias(appQuery);
+            if (alias != null
+                    && ctx.getPackageManager().getLaunchIntentForPackage(alias) != null) {
+                return alias;
+            }
+            return resolveApp(appQuery);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** Resolves a package name or display name to one launchable package, never guessing between several. */
     private String resolveApp(String appQuery) throws Exception {
         PackageManager pm = ctx.getPackageManager();
@@ -1307,7 +1333,21 @@ final class RpcDispatcher {
         if (guard && SensitiveApps.isSensitive(appQuery.trim())) {
             throw BridgeException.blockedApp(appQuery.trim());
         }
-        String targetPkg = resolveApp(appQuery);
+        String aliasPkg = virtualAppAlias(appQuery);
+        String targetPkg = aliasPkg != null
+                && ctx.getPackageManager().getLaunchIntentForPackage(aliasPkg) != null
+                ? aliasPkg : resolveApp(appQuery);
+        // Never open Dost itself on the main screen (audit S-C1/H1: the
+        // alias "Dost" used to walk straight in, then snapshot read the
+        // pairing code). Policy blocks the resolved package too; this is
+        // defence in depth for any path around policy.
+        if (ctx.getPackageName().equals(targetPkg)) {
+            throw BridgeException.guarded("protected_ui",
+                    "Dost's own screen cannot be opened remotely.");
+        }
+        if (Prefs.SENSITIVE_FORBIDDEN.equals(Prefs.sensitiveModes(ctx).get(targetPkg))) {
+            throw BridgeException.blockedApp(targetPkg);
+        }
         if (guard && SensitiveApps.isSensitive(targetPkg)) {
             throw BridgeException.blockedApp(targetPkg);
         }

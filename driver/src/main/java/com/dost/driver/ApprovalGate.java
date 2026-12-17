@@ -59,6 +59,10 @@ final class ApprovalGate {
         volatile String purpose;
         /** Raw shell statement; card hides it at the simple detail level. */
         volatile String command;
+        /** Immutable tool/target shown on every card (audit S-H5): the
+         *  agent-written purpose/title can lie, these cannot. */
+        volatile String toolName;
+        volatile String targetPackage;
         volatile Runnable dismissUi;
         /** Set by the UI on first touch: user is considering, stop the clock. */
         volatile boolean touched;

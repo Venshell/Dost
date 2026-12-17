@@ -90,6 +90,9 @@ func TestReadOnlyScopeCannotControl(t *testing.T) {
 		"vdisplay_wait":           {},
 		"dost_set_floating_icon":  {"image_base64": "aGk="},
 		"dost_release_control":    {},
+		"dost_downgrade_policy":   {},
+		"dost_ask":                {"question": "ok?"},
+		"start_intent":            {"url": "https://example.com"},
 	}
 	for name, spec := range toolActions {
 		if !spec.mutating {
@@ -115,6 +118,10 @@ func TestReadOnlyScopeCannotControl(t *testing.T) {
 	before := sent.Load()
 	if text, isError := callTool(t, app, reader, "dost_get_device_state", map[string]any{}); isError {
 		t.Errorf("dost_get_device_state with a read-only token failed: %s", text)
+	}
+	// Reading the boundary is read-only work: a phone:read token gets it.
+	if text, isError := callTool(t, app, reader, "dost_get_policy", map[string]any{}); isError {
+		t.Errorf("dost_get_policy with a read-only token failed: %s", text)
 	}
 	if text, isError := callTool(t, app, driver, "dost_open_url", args["dost_open_url"]); isError {
 		t.Errorf("dost_open_url with a full token failed: %s", text)

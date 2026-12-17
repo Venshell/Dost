@@ -291,6 +291,8 @@ public final class DostHost {
     public static void emergencyStop(Context ctx) {
         final Context app = ctx.getApplicationContext();
         BridgeService.setPaused(app, true);
+        // A waiting pairing card must not mint a token during estop.
+        PairingApproval.cancelPending();
         Log.w(TAG, "emergency stop");
         Thread t = new Thread(() -> {
             GuardWiring wiring = GuardWiring.peek();

@@ -15,6 +15,14 @@ jobs:
         with:
           go-version-file: tsfunnel/go.mod
           cache-dependency-path: tsfunnel/go.sum
+      # contract_test.go reads ../contract/, so run from tsfunnel inside
+      # the full checkout; this makes the contract golden a merge gate
+      # (audit A-H1: CI previously only compiled the Go half).
+      - name: Go vet + tests (tsfunnel, incl. contract golden)
+        working-directory: tsfunnel
+        run: |
+          go vet ./...
+          go test ./...
       - name: Build libtsfunnel.so (android/arm64)
         working-directory: tsfunnel
         env: { CGO_ENABLED: '0', GOOS: android, GOARCH: arm64 }

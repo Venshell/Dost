@@ -34,3 +34,7 @@ vdisplay_type | virtual_type | yes | none
 vdisplay_wait | virtual_wait_for_change | yes | none
 dost_set_floating_icon | set_floating_icon | yes | none
 dost_release_control | release_control | yes | none
+dost_downgrade_policy | downgrade_policy | yes | none
+dost_get_policy | get_policy | no | none
+dost_ask | ask | yes | none
+start_intent | start_intent | yes | control

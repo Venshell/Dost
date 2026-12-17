@@ -34,11 +34,16 @@ class PolicyEngine(
         private val SCREEN_TOOLS = setOf(
             "mobile_screenshot", "mobile_click", "mobile_type", "mobile_swipe",
             "mobile_press_button", "mobile_open_app", "dost_open_url", "start_intent",
-            "dost_shell", "dost_ui_dump", "dost_input_text",
+            "dost_shell", "dost_ui_dump", "dost_input_text", "mobile_snapshot",
+            "wait_for_node", "vdisplay_tree",
             "vdisplay_open_app", "vdisplay_click", "vdisplay_swipe", "vdisplay_key",
             "vdisplay_type", "vdisplay_screenshot", "vdisplay_create",
         )
-        private val FREEZE_EXEMPT = setOf("dost_get_policy", "dost_get_device_state", "dost_release_control", "vdisplay_stop")
+        /** Tools whose target app is named by the call and must be resolved
+         *  before adjudication. Every other tool's target is whatever is
+         *  actually on screen; an agent-supplied package arg is ignored. */
+        private val OPEN_TOOLS = setOf("mobile_open_app", "vdisplay_open_app")
+        private val FREEZE_EXEMPT = setOf("dost_get_policy", "dost_get_device_state", "dost_release_control", "dost_downgrade_policy", "vdisplay_stop")
         private val HIGH_RISK_INTENT = listOf(
             "accessibility", "notification_listener", "notification-access", "install",
             "package_installer", "application_details", "app_details", "clear_data",
@@ -117,9 +122,8 @@ class PolicyEngine(
     override fun onClientConnected(clientId: String) {
         lock.withLock {
             clients += clientId; disconnectedAtMs = null
-            if (state == GuardState.ESTOP_LOCKED && clock.nowMs() - estopAtMs >= ESTOP_COOLDOWN_MS) {
-                state = GuardState.IDLE; audit.record("estop_recovered_new_session")
-            }
+            // Emergency stop recovers only by the user's manual action;
+            // a reconnecting agent must never unlock it (audit S-H10).
         }
     }
     override fun onClientDisconnected(clientId: String) {
@@ -173,6 +177,7 @@ class PolicyEngine(
                 "guard_state" to state.name,
             )))
         }
+        if (call.tool == "dost_downgrade_policy") return downgradePolicy(call)
         if (call.tool == "dost_release_control") {
             releaseControl(call.args["reason"]?.toString() ?: "model")
             return withSignals(ToolResult.Ok(mapOf("released" to true)))
@@ -186,11 +191,20 @@ class PolicyEngine(
         val tier = ToolRegistry.resolveTier(call.tool, driver.availableTiers())
             ?: return err(DostError.GUARD_UNAVAILABLE, "No available tier can run ${call.tool}")
         val target = targetPackage(call)
-        val mode = driver.sensitiveMode(target ?: driver.foregroundPackage())
-        if (mode == SensitiveMode.FORBIDDEN)
+        // Adjudicate what is actually on screen (visible windows +
+        // foreground) plus the resolved open target — never an
+        // agent-declared package, which could name a benign app while a
+        // forbidden one is in front (audit S-H1).
+        val candidates = LinkedHashSet<String>()
+        driver.visiblePackages()?.let { candidates.addAll(it) }
+        driver.foregroundPackage()?.let { candidates.add(it) }
+        target?.let { candidates.add(it) }
+        if (candidates.any { driver.sensitiveMode(it) == SensitiveMode.FORBIDDEN })
             return err(DostError.GUARD_UNAVAILABLE, "Target app is on the forbidden sensitive list.")
+        val mode = if (candidates.any { driver.sensitiveMode(it) == SensitiveMode.ALWAYS_ASK })
+            SensitiveMode.ALWAYS_ASK else SensitiveMode.FOLLOW
         val sensitive = spec.sensitive || mode == SensitiveMode.ALWAYS_ASK ||
-            driver.isSensitivePackage(target ?: driver.foregroundPackage()) || isHighRiskIntent(call)
+            candidates.any { driver.isSensitivePackage(it) } || isHighRiskIntent(call)
         val needsApproval = when {
             call.tool == "dost_ask" -> true
             mode == SensitiveMode.ALWAYS_ASK -> true
@@ -202,20 +216,82 @@ class PolicyEngine(
         }
         // Cross-display freeze while an approval is pending.
         lock.withLock {
-            if (queue.isNotEmpty() && !needsApproval && call.tool !in FREEZE_EXEMPT)
+            if ((queue.isNotEmpty() || driver.pairingPending()) && !needsApproval
+                    && call.tool !in FREEZE_EXEMPT)
                 return err(DostError.PENDING_APPROVAL,
                     "An approval card is pending; model input is frozen on all displays.")
         }
+        var carded = false
         if (needsApproval) {
             val approval = awaitApproval(call, spec, sensitive, target)
             if (approval != null) return approval
+            carded = true
         }
-        return runDriver(call, spec, tier)
+        return runDriver(call, spec, tier, carded)
     }
 
-    private fun targetPackage(call: ToolCall): String? =
-        (call.args["package"] ?: call.args["target_package"] ?: call.args["app"])?.toString()
-            ?.takeIf { it.contains('.') }
+    /** Strictness rank: higher = more approval. Downgrade = raise rank. */
+    private fun strictness(p: ApprovalPolicy) = when (p) {
+        ApprovalPolicy.AUTONOMOUS -> 0
+        ApprovalPolicy.BALANCED -> 1
+        ApprovalPolicy.STRICT -> 2
+    }
+
+    private fun parsePolicy(raw: String): ApprovalPolicy? = when (raw.trim().lowercase()) {
+        "strict", "ask" -> ApprovalPolicy.STRICT
+        "balanced", "delegate" -> ApprovalPolicy.BALANCED
+        "autonomous", "full" -> ApprovalPolicy.AUTONOMOUS
+        else -> null
+    }
+
+    /**
+     * Agent-initiated tightening only (e.g. voice control handing back to
+     * the user): AUTONOMOUS -> BALANCED -> STRICT, skipping allowed, no
+     * target = one step stricter. Loosening is refused here by
+     * construction — only the user in the app can raise the tier, so an
+     * agent can never talk its way into more freedom. Idempotent at the
+     * target / at STRICT. Persisting the new tier is the caller's job
+     * (GuardWiring writes it back to prefs, the source sync reads).
+     */
+    private fun downgradePolicy(call: ToolCall): ToolResult {
+        val raw = (call.args["policy"] ?: call.args["target"] ?: call.args["to"]
+            ?: call.args["mode"])?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        val target = if (raw == null) when (current) {
+            ApprovalPolicy.AUTONOMOUS -> ApprovalPolicy.BALANCED
+            ApprovalPolicy.BALANCED, ApprovalPolicy.STRICT -> ApprovalPolicy.STRICT
+        } else parsePolicy(raw) ?: return err(DostError.GUARD_UNAVAILABLE,
+            "Unknown policy \"$raw\"; use STRICT, BALANCED or AUTONOMOUS.")
+        if (strictness(target) < strictness(current))
+            return err(DostError.POLICY_UPGRADE_BLOCKED,
+                "Agents cannot loosen the approval policy ($current -> $target refused). " +
+                "Ask the user to raise it in Dost Settings (授权档位).")
+        val from = current
+        if (target != from) setPolicy(target)
+        audit.record("policy_downgrade", mapOf(
+            "from" to from.name, "to" to target.name,
+            "reason" to (call.args["reason"]?.toString() ?: "")))
+        return withSignals(ToolResult.Ok(mapOf(
+            "policy" to target.name,
+            "previous_policy" to from.name,
+            "changed" to (target != from),
+            "note" to "Downgrade only; loosening requires the user in Dost Settings.",
+        )))
+    }
+
+    private fun targetPackage(call: ToolCall): String? {
+        if (call.tool in OPEN_TOOLS) {
+            val q = call.args["app"]?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            // Resolve alias/label first ("支付宝", "Dost"); adjudicating the
+            // raw spelling let aliases slip past sensitive/own checks.
+            return driver.resolvePackage(q) ?: q.takeIf { it.contains('.') }
+        }
+        if (call.tool == "dost_get_notifications" || call.tool == "dost_reply_notification") {
+            return call.args["package_filter"]?.toString()?.takeIf { it.contains('.') }
+        }
+        // All other tools act on the current screen; package args are
+        // agent assertions and carry no authority (audit S-H1).
+        return null
+    }
 
     private fun isHighRiskIntent(call: ToolCall): Boolean {
         if (call.tool != "start_intent" && call.tool != "dost_open_url") return false
@@ -268,7 +344,11 @@ class PolicyEngine(
             id = call.id, tool = call.tool,
             title = call.args["title"]?.toString() ?: call.tool,
             detail = call.args["detail"]?.toString() ?: call.args["question"]?.toString()
-                ?: shellCommand?.take(600)
+                ?: shellCommand?.let {
+                    if (it.length > 600) it.take(600) +
+                        "\n…[truncated: command is ${it.length} chars, only the first 600 shown]"
+                    else it
+                }
                 ?: call.args.filterKeys { !it.startsWith("_") }.entries
                     .joinToString("\n") { "${it.key}: ${it.value}" }.take(600),
             consequence = call.args["consequence"]?.toString()
@@ -280,7 +360,9 @@ class PolicyEngine(
             // Agent-stated final purpose wins; presenter derives a
             // plain-language one from the command when absent.
             purpose = call.args["purpose"]?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.take(200),
-            command = shellCommand?.take(600),
+            // Full command up to a display cap; the presenter marks
+            // truncation instead of silently hiding the tail (S-H5).
+            command = shellCommand?.take(4000),
         )
         val pending = Pending(call, req, sensitive, now, askTimeoutMs)
         lock.withLock {
@@ -449,7 +531,20 @@ class PolicyEngine(
         return if (o is ToolResult.Ok) null else o
     }
 
-    private fun runDriver(call: ToolCall, spec: ToolSpec, tier: Tier): ToolResult {
+    private fun runDriver(call: ToolCall, spec: ToolSpec, tier: Tier, carded: Boolean = false): ToolResult {
+        // Freeze recheck at execution (audit S-H6 TOCTOU): a card may have
+        // been enqueued after this call passed the freeze check. Calls
+        // that just won their own card are exempt — the next card is
+        // protected by the own-overlay cover check in the driver.
+        if (!carded && call.tool !in FREEZE_EXEMPT) {
+            lock.withLock {
+                if (queue.isNotEmpty() || driver.pairingPending())
+                    return err(DostError.PENDING_APPROVAL,
+                        "An approval card is pending; model input is frozen on all displays.")
+            }
+        }
+        val effectiveCall = if (carded)
+            call.copy(args = call.args + ("_policy_carded" to true)) else call
         val isWrite = spec.risk != RiskLevel.READ
         if (isWrite) {
             val waitMs = (call.args["queue_timeout_ms"] as? Number)?.toLong() ?: 0L
@@ -465,7 +560,7 @@ class PolicyEngine(
             if (isWrite) { state = GuardState.ACTIVE_EXECUTION; marqueeUntilMs = started + MARQUEE_LEASE_MS }
         }
         try {
-            val result = driver.execute(call)
+            val result = driver.execute(effectiveCall)
             lock.withLock {
                 val now = clock.nowMs()
                 if (result is ToolResult.Ok) {

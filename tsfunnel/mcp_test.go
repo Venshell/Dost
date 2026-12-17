@@ -107,8 +107,8 @@ func TestToolsListCoversAllTools(t *testing.T) {
 			t.Errorf("tool %q has no object input schema", name)
 		}
 	}
-	if len(tools) != 28 || len(listed) != 28 {
-		t.Fatalf("got %d tools (%d distinct), want 28", len(tools), len(listed))
+	if len(tools) != 33 || len(listed) != 33 {
+		t.Fatalf("got %d tools (%d distinct), want 33", len(tools), len(listed))
 	}
 	for name := range toolActions {
 		if !listed[name] {
