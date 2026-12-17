@@ -126,6 +126,14 @@ fun SettingsScreen(
             )
             PreferenceDivider()
             PreferenceRow(
+                title = "悬浮球自由移动",
+                summary = "松手停在原地，不自动贴边",
+                checked = state.ballFreeMove,
+                onCheckedChange = callbacks.onBallFreeMoveChange,
+                enabled = state.ballEnabled,
+            )
+            PreferenceDivider()
+            PreferenceRow(
                 title = "视线跟随",
                 checked = state.ballGaze,
                 onCheckedChange = callbacks.onBallGazeChange,

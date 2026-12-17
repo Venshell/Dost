@@ -63,6 +63,12 @@ final class Prefs {
     public static final String KEY_BALL_ENABLED = "ball_enabled";
     /** Eyes follow the finger (default on); off stops the touch-gaze stream. */
     public static final String KEY_BALL_GAZE = "ball_gaze";
+    /** Free move (default off): release leaves the ball where it is instead
+     *  of snapping to the nearest edge. */
+    public static final String KEY_BALL_FREE_MOVE = "ball_free_move";
+    /** Last settled ball position in px (both modes); absent = never dragged. */
+    public static final String KEY_BALL_X = "ball_x";
+    public static final String KEY_BALL_Y = "ball_y";
     /** Optional vendor rows (autostart / background popup) have no
      *  reliable detection API; once the user has been sent to the
      *  vendor page (or tier 2/3 auto-grant covered the backend side)
@@ -390,6 +396,29 @@ final class Prefs {
     public static void setBallGazeEnabled(Context ctx, boolean enabled) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putBoolean(KEY_BALL_GAZE, enabled).apply();
+    }
+
+    public static boolean ballFreeMove(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_BALL_FREE_MOVE, false);
+    }
+
+    public static void setBallFreeMove(Context ctx, boolean enabled) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_BALL_FREE_MOVE, enabled).apply();
+    }
+
+    /** Last settled ball position {x, y} in px, or null if never settled. */
+    public static int[] ballPosition(Context ctx) {
+        android.content.SharedPreferences p =
+                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!p.contains(KEY_BALL_X) || !p.contains(KEY_BALL_Y)) return null;
+        return new int[] {p.getInt(KEY_BALL_X, 0), p.getInt(KEY_BALL_Y, 0)};
+    }
+
+    public static void setBallPosition(Context ctx, int x, int y) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_BALL_X, x).putInt(KEY_BALL_Y, y).apply();
     }
 
     public static boolean optionalHandled(Context ctx, String key) {

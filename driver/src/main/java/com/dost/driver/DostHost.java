@@ -43,6 +43,8 @@ public final class DostHost {
         public boolean ballAlways;
         /** Eyes follow the finger (touch gaze). */
         public boolean ballGaze;
+        /** Ball stays where released instead of snapping to the edge. */
+        public boolean ballFreeMove;
         /** Edge glow / status label / agent cursor overlay. */
         public boolean showOverlay;
         public boolean shizukuEnabled;
@@ -117,6 +119,7 @@ public final class DostHost {
         s.ballEnabled = Prefs.ballEnabled(app);
         s.ballAlways = Prefs.ballAlwaysShow(app);
         s.ballGaze = Prefs.ballGazeEnabled(app);
+        s.ballFreeMove = Prefs.ballFreeMove(app);
         s.showOverlay = Prefs.showOverlayEnabled(app);
         s.shizukuEnabled = Prefs.shizukuEnabled(app);
         s.accessibilityOn = accessibilityOn(app);
@@ -248,6 +251,11 @@ public final class DostHost {
 
     public static void setBallGaze(Context ctx, boolean enabled) {
         Prefs.setBallGazeEnabled(ctx.getApplicationContext(), enabled);
+        PhoneAccessibilityService.applyFloatingBallPrefs();
+    }
+
+    public static void setBallFreeMove(Context ctx, boolean enabled) {
+        Prefs.setBallFreeMove(ctx.getApplicationContext(), enabled);
         PhoneAccessibilityService.applyFloatingBallPrefs();
     }
 

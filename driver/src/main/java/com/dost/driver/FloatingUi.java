@@ -98,6 +98,8 @@ final class FloatingUi {
     private long gazeRetryAt;
     /** Last seen ball_gaze pref, so turning it off releases the gaze once. */
     private boolean lastGazeEnabled = true;
+    /** Last seen ball_free_move pref, so turning it off snaps once. */
+    private boolean lastFreeMoveEnabled = false;
     private int displayRotation = Surface.ROTATION_0;
     private final java.util.concurrent.atomic.AtomicBoolean gazePostQueued =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -162,14 +164,66 @@ final class FloatingUi {
     void applyBallPrefs() {
         ui.post(() -> {
             refreshBall();
+            manageBallFreeMove();
             manageTouchGaze();
         });
+    }
+
+    /**
+     * Free-move edge detection, same pattern as the gaze pref: turning
+     * it off snaps the ball to the nearest edge at once (visible state,
+     * no waiting for the next drag); turning it on leaves it in place.
+     * Snapping also runs while the ball is hidden so it never reappears
+     * mid-screen in snap mode.
+     */
+    private void manageBallFreeMove() {
+        boolean freeMove = Prefs.ballFreeMove(service);
+        if (freeMove == lastFreeMoveEnabled) return;
+        lastFreeMoveEnabled = freeMove;
+        if (!freeMove && ballLp != null) snapBallToEdge();
+    }
+
+    /** Release/cancel settle: free move clamps on screen, else snap. */
+    private void settleBall() {
+        if (Prefs.ballFreeMove(service)) clampBallOnScreen();
+        else snapBallToEdge();
+    }
+
+    /** Nearest edge, y kept clear of the status/nav bars; persists. */
+    private void snapBallToEdge() {
+        DisplayMetrics dm = service.getResources().getDisplayMetrics();
+        ballLp.x = ballLp.x + ballLp.width / 2 < dm.widthPixels / 2
+                ? dp(8) : dm.widthPixels - ballLp.width - dp(8);
+        ballLp.y = Math.max(dp(40), Math.min(ballLp.y,
+                dm.heightPixels - ballLp.height - dp(40)));
+        updateBallLayout();
+        Prefs.setBallPosition(service, ballLp.x, ballLp.y);
+    }
+
+    /** Whole ball back on screen with an 8dp margin; persists. */
+    private void clampBallOnScreen() {
+        DisplayMetrics dm = service.getResources().getDisplayMetrics();
+        ballLp.x = Math.max(dp(8), Math.min(ballLp.x,
+                dm.widthPixels - ballLp.width - dp(8)));
+        ballLp.y = Math.max(dp(8), Math.min(ballLp.y,
+                dm.heightPixels - ballLp.height - dp(8)));
+        updateBallLayout();
+        Prefs.setBallPosition(service, ballLp.x, ballLp.y);
+    }
+
+    private void updateBallLayout() {
+        if (!ballShown || ballView == null) return;
+        try {
+            wm.updateViewLayout(ballView, ballLp);
+        } catch (Exception ignored) {
+        }
     }
 
     private void tick() {
         if (destroyed) return;
         try {
             refreshBall();
+            manageBallFreeMove();
             maybeSampleBackground();
             manageTouchGaze();
             for (PreviewWindow p : previews.values()) p.pollIfDue();
@@ -497,6 +551,16 @@ final class FloatingUi {
         ballLp.gravity = Gravity.TOP | Gravity.START;
         ballLp.x = dp(12);
         ballLp.y = dp(220);
+        int[] saved = Prefs.ballPosition(service);
+        if (saved != null) {
+            ballLp.x = saved[0];
+            ballLp.y = saved[1];
+            // Screen may have changed since the save (rotation, new
+            // display): settle back on screen in the current mode, so
+            // a mid-screen free-move spot also re-snaps if free move
+            // was turned off while the service was down.
+            settleBall();
+        }
         ballView.setOnTouchListener(new BallTouch());
     }
 
@@ -526,8 +590,9 @@ final class FloatingUi {
      * pause (delayed until the window closes so a second/third tap can
      * still claim the gesture), double tap opens the preview, triple tap
      * is the emergency stop (fires at once, no window wait). Drag moves
-     * the ball and cancels any pending tap sequence; release snaps to
-     * the edge. Extra pointers after the first are ignored.
+     * the ball and cancels any pending tap sequence; release settles
+     * (snap to edge, or stay put clamped on screen in free-move mode).
+     * Extra pointers after the first are ignored.
      */
     private final class BallTouch implements View.OnTouchListener {
         private static final long TAP_WINDOW_MS = 450;
@@ -599,7 +664,7 @@ final class FloatingUi {
                             ui.postDelayed(resolveTaps, TAP_WINDOW_MS);
                         }
                     } else if (dragging) {
-                        snapToEdge();
+                        settleBall();
                     }
                     dragging = false;
                     return true;
@@ -607,24 +672,15 @@ final class FloatingUi {
                 case MotionEvent.ACTION_CANCEL:
                     // System took the gesture away: drop the sequence
                     // rather than firing a pause the user never finished.
+                    // A drag in progress still settles so the ball is
+                    // never left off screen.
+                    if (dragging) settleBall();
                     tapCount = 0;
                     ui.removeCallbacks(resolveTaps);
                     dragging = false;
                     return true;
                 default:
                     return false;
-            }
-        }
-
-        private void snapToEdge() {
-            int screenW = service.getResources().getDisplayMetrics().widthPixels;
-            ballLp.x = ballLp.x + ballLp.width / 2 < screenW / 2
-                    ? dp(8) : screenW - ballLp.width - dp(8);
-            ballLp.y = Math.max(dp(40), Math.min(ballLp.y,
-                    service.getResources().getDisplayMetrics().heightPixels - ballLp.height - dp(40)));
-            try {
-                wm.updateViewLayout(ballView, ballLp);
-            } catch (Exception ignored) {
             }
         }
     }
