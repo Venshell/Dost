@@ -366,4 +366,13 @@
     <string name="shell_purpose_device_info">기기 기본 정보 조회</string>
     <string name="shell_purpose_grant">앱에 권한 부여</string>
     <string name="shell_purpose_generic">시스템 명령 실행</string>
+    <string name="keep_screen_on_title">제어 중 화면 켜짐 유지</string>
+    <string name="keep_screen_on_detail">각 제어 동작 후 잠금 해제된 화면을 최대 30초 동안 켜진 상태로 유지합니다. 읽기는 이 시간을 연장하지 않습니다. 일시정지하면 즉시 해제됩니다.</string>
+    <string name="shizuku_title">Shizuku 셸 백엔드</string>
+    <string name="shizuku_desc">선택 사항입니다. 제어 권한이 있는 페어링된 에이전트가 셸 명령을 실행하고, UI 계층을 덤프하고, 접근성 트리가 비어 있는 앱에 텍스트를 입력할 수 있게 합니다. Shizuku 앱이 실행 중이어야 합니다(무선 디버깅). 기본값은 꺼짐이며, 일시정지와 민감한 앱 보호는 그대로 적용됩니다.</string>
+    <string name="shizuku_status_ready">Shizuku가 실행 중이고 권한이 부여되었습니다.</string>
+    <string name="shizuku_status_no_permission">Shizuku가 실행 중이지만 아직 권한이 부여되지 않았습니다. 스위치를 켜서 권한을 요청하세요.</string>
+    <string name="shizuku_status_not_running">Shizuku가 실행 중이 아닙니다. 먼저 설치하고 무선 디버깅으로 시작하세요.</string>
+    <string name="toast_shizuku_on">Shizuku 백엔드가 활성화되었습니다.</string>
+    <string name="toast_shizuku_off">Shizuku 백엔드가 비활성화되었습니다.</string>
 </resources>
