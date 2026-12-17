@@ -266,6 +266,12 @@ class PolicyEngineTest {
         clock.now = 25_001; assertFalse(e.leaseState().marqueeActive)
         e.execute(ToolCall("2", "mobile_click")); assertTrue(e.leaseState().marqueeActive)
         e.releaseControl("done"); assertFalse(e.leaseState().marqueeActive)
+        // Not controlling the screen -> no marquee: reads and shell neither
+        // light nor renew it.
+        e.execute(ToolCall("r1", "mobile_snapshot")); assertFalse(e.leaseState().marqueeActive)
+        e.execute(ToolCall("r2", "mobile_screenshot")); assertFalse(e.leaseState().marqueeActive)
+        e.execute(ToolCall("r3", "dost_shell", mapOf("command" to "id")))
+        assertFalse(e.leaseState().marqueeActive)
         // vdisplay sliding ttl
         clock.now = 30_000; e.execute(ToolCall("3", "vdisplay_create"))
         clock.now = 30_000 + 179_000

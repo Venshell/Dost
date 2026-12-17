@@ -44,6 +44,19 @@ final class RpcDispatcher {
     private static final Set<String> OVERLAY_ACTIONS = new HashSet<>(Arrays.asList(
             "get_tree", "screenshot", "wait", "click", "type", "scroll", "global_action", "open_app", "open_url", "start_intent",
             "shell", "ui_dump", "input_text"));
+    /**
+     * Actions that actually control the main screen (input or navigation).
+     * Only these light the marquee: reading the screen (tree, screenshot,
+     * wait) or running shell/ui_dump off-screen is not driving, so it
+     * must neither start nor renew the control indicator.
+     */
+    private static final Set<String> CONTROL_ACTIONS = new HashSet<>(Arrays.asList(
+            "click", "type", "scroll", "global_action", "open_app", "open_url",
+            "start_intent", "input_text"));
+    /** Virtual-display actions that drive that screen; reads/status do not. */
+    private static final Set<String> VIRTUAL_CONTROL_ACTIONS = new HashSet<>(Arrays.asList(
+            "virtual_open_app", "virtual_click", "virtual_swipe", "virtual_key",
+            "virtual_type"));
 
     /** Actions that capture or touch whatever is on screen right now. */
     private static final Set<String> SCREEN_INPUTS = new HashSet<>(Arrays.asList(
@@ -82,10 +95,11 @@ final class RpcDispatcher {
      */
     JSONObject dispatch(String action, JSONObject p, long deadline, String callerName, long leaseTtlMs) {
         boolean mutating = MUTATING.contains(action);
+        boolean controlling = CONTROL_ACTIONS.contains(action);
         boolean showOverlay = OVERLAY_ACTIONS.contains(action);
         PhoneAccessibilityService ax = showOverlay ? PhoneAccessibilityService.instance : null;
         // A read can carry the previous control's full TTL. Never renew from the read path.
-        ControlScreenHold hold = ax == null || !mutating || leaseTtlMs <= 0
+        ControlScreenHold hold = ax == null || !controlling || leaseTtlMs <= 0
                 || ("global_action".equals(action) && "wake".equalsIgnoreCase(p.optString("action")))
                 ? null : ax.screenHold;
         // Capture before checking pause so a quick pause/resume also invalidates this request.
@@ -97,7 +111,7 @@ final class RpcDispatcher {
             return BridgeException.guarded("paused", "Dost is paused on the phone.").toJson(true);
         }
         if (!mutating) {
-            boolean overlayStarted = startOverlay(ax, callerName, action);
+            boolean overlayStarted = startOverlay(ax, callerName, action, controlling);
             JSONObject result;
             try {
                 result = dispatchInner(action, p, deadline);
@@ -107,7 +121,7 @@ final class RpcDispatcher {
                 Log.e(TAG, "RPC " + action + " failed", t);
                 result = BridgeException.failed("internal_error", String.valueOf(t)).toJson(false);
             }
-            if (overlayStarted) finishOverlay(ax, result, leaseTtlMs);
+            if (overlayStarted && controlling) finishOverlay(ax, result, leaseTtlMs);
             return result;
         }
 
@@ -121,7 +135,7 @@ final class RpcDispatcher {
         boolean provisional = false;
         try {
             busyWith = action;
-            overlayStarted = startOverlay(ax, callerName, action);
+            overlayStarted = startOverlay(ax, callerName, action, controlling);
             if (hold != null && overlayStarted) provisional = hold.begin(ticket, leaseTtlMs);
             try {
                 result = dispatchInner(action, p, deadline);
@@ -146,7 +160,7 @@ final class RpcDispatcher {
             busyWith = "";
             inputLock.unlock();
         }
-        if (overlayStarted) finishOverlay(ax, result, leaseTtlMs);
+        if (overlayStarted && controlling) finishOverlay(ax, result, leaseTtlMs);
         journalEnd(entry, result);
         return result;
     }
@@ -157,14 +171,17 @@ final class RpcDispatcher {
      * down at once rather than lingering over the protected app until its
      * lease runs out.
      */
-    private static boolean startOverlay(PhoneAccessibilityService ax, String callerName, String action) {
+    private static boolean startOverlay(PhoneAccessibilityService ax, String callerName,
+                                        String action, boolean controlling) {
         if (ax == null) return false;
         if (ax.sensitiveOnScreen() != null) {
             ax.screenHold.cancel();
             ax.hideOverlay();
             return false;
         }
-        ax.overlayActionStart(callerName, action);
+        // Ball working state follows any agent action; the marquee only
+        // follows actual screen control.
+        ax.overlayActionStart(callerName, action, controlling);
         return true;
     }
 
@@ -421,7 +438,8 @@ final class RpcDispatcher {
         }
 
         if (action.startsWith("virtual_")) {
-            PhoneAccessibilityService.noteFloatingAction("phone_" + action);
+            PhoneAccessibilityService.noteFloatingAction("phone_" + action,
+                    VIRTUAL_CONTROL_ACTIONS.contains(action));
             return virtualAction(action, p);
         }
 

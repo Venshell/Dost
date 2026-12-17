@@ -77,6 +77,8 @@ final class FloatingUi {
     private boolean destroyed;
     private boolean suppressedForScreenshot;
     private volatile long lastAgentActionAtMs;
+    /** Last action that actually controlled a screen; the marquee keys off this, not any action. */
+    private volatile long lastControlActionAtMs;
     private volatile String lastActionLabel = "";
     private String shownIconKey = "";
     // Background-contrast state: sampled main-screen colour around the ball
@@ -126,19 +128,23 @@ final class FloatingUi {
         ApprovalGate.get().detachUi(this);
     }
 
-    void noteAgentAction(String label) {
-        lastAgentActionAtMs = System.currentTimeMillis();
+    void noteAgentAction(String label, boolean controlling) {
+        long now = System.currentTimeMillis();
+        lastAgentActionAtMs = now;
+        if (controlling) lastControlActionAtMs = now;
         if (label != null && !label.isEmpty()) lastActionLabel = label;
         ui.post(this::refreshBall);
     }
 
     /**
      * Agent released control (dost_release_control): the ball's working
-     * state and the preview marquee key off lastAgentActionAtMs, so zero
-     * it instead of letting the 15s window run out.
+     * state keys off lastAgentActionAtMs and the preview marquee off
+     * lastControlActionAtMs, so zero both instead of letting the 15s
+     * window run out.
      */
     void noteAgentReleased() {
         lastAgentActionAtMs = 0L;
+        lastControlActionAtMs = 0L;
         ui.post(() -> {
             refreshBall();
             for (PreviewWindow p : previews.values()) p.refreshChrome();
@@ -1495,7 +1501,7 @@ final class FloatingUi {
         private void refreshChrome() {
             if (marquee == null) return;
             boolean agentDriving = shown && !userTakeover && !Prefs.isPaused(service)
-                    && System.currentTimeMillis() - lastAgentActionAtMs < 15_000;
+                    && System.currentTimeMillis() - lastControlActionAtMs < 15_000;
             marquee.setActive(agentDriving);
             if (takeoverItem != null) takeoverItem.setText(userTakeover ? "交回" : "接管");
         }

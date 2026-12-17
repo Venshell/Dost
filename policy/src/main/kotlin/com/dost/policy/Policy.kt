@@ -43,6 +43,14 @@ class PolicyEngine(
          *  before adjudication. Every other tool's target is whatever is
          *  actually on screen; an agent-supplied package arg is ignored. */
         private val OPEN_TOOLS = setOf("mobile_open_app", "vdisplay_open_app")
+        /** Tools that actually control a screen; only these light/renew the marquee lease.
+         *  Reads, shell, notifications and icon uploads are not driving. */
+        private val CONTROL_TOOLS = setOf(
+            "mobile_click", "mobile_type", "mobile_swipe", "mobile_press_button",
+            "mobile_open_app", "dost_open_url", "start_intent", "dost_input_text",
+            "vdisplay_open_app", "vdisplay_click", "vdisplay_swipe", "vdisplay_key",
+            "vdisplay_type",
+        )
         private val FREEZE_EXEMPT = setOf("dost_get_policy", "dost_get_device_state", "dost_release_control", "dost_downgrade_policy", "vdisplay_stop")
         private val HIGH_RISK_INTENT = listOf(
             "accessibility", "notification_listener", "notification-access", "install",
@@ -546,6 +554,7 @@ class PolicyEngine(
         val effectiveCall = if (carded)
             call.copy(args = call.args + ("_policy_carded" to true)) else call
         val isWrite = spec.risk != RiskLevel.READ
+        val controlling = call.tool in CONTROL_TOOLS
         if (isWrite) {
             val waitMs = (call.args["queue_timeout_ms"] as? Number)?.toLong() ?: 0L
             val got = if (waitMs > 0) execLock.tryLock(waitMs, TimeUnit.MILLISECONDS) else execLock.tryLock()
@@ -557,7 +566,8 @@ class PolicyEngine(
                 if (isWrite) execLock.unlock()
                 return err(DostError.ESTOP_LOCKED, "Emergency stop locked.")
             }
-            if (isWrite) { state = GuardState.ACTIVE_EXECUTION; marqueeUntilMs = started + MARQUEE_LEASE_MS }
+            if (isWrite) state = GuardState.ACTIVE_EXECUTION
+            if (controlling) marqueeUntilMs = started + MARQUEE_LEASE_MS
         }
         try {
             val result = driver.execute(effectiveCall)
@@ -576,7 +586,7 @@ class PolicyEngine(
                         else -> if (vdisplayId != null && call.tool.startsWith("vdisplay_"))
                             vdisplayTtlUntilMs = now + VDISPLAY_TTL_MS
                     }
-                    if (isWrite) marqueeUntilMs = now + MARQUEE_LEASE_MS
+                    if (controlling) marqueeUntilMs = now + MARQUEE_LEASE_MS
                 }
             }
             audit.record("execute", mapOf("tool" to call.tool, "tier" to tier.name,

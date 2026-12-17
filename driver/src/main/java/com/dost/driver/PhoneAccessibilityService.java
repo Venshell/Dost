@@ -273,11 +273,13 @@ public class PhoneAccessibilityService extends AccessibilityService {
 
     // ---------------------------------------------------------------- overlay
 
-    public void overlayActionStart(String callerName, String action) {
+    public void overlayActionStart(String callerName, String action, boolean controlling) {
         FloatingUi floating = floatingUi;
-        if (floating != null) floating.noteAgentAction(action);
+        if (floating != null) floating.noteAgentAction(action, controlling);
+        // Marquee = "agent is driving this screen". Reads and off-screen
+        // work never light it (and never renew a lease from earlier control).
         AgentOverlay ov = overlay;
-        if (ov != null && Prefs.showOverlayEnabled(this)) {
+        if (controlling && ov != null && Prefs.showOverlayEnabled(this)) {
             ov.onActionStart(callerName, action);
         }
     }
@@ -310,9 +312,9 @@ public class PhoneAccessibilityService extends AccessibilityService {
         if (ax != null && ax.floatingUi != null) ax.floatingUi.applyBallPrefs();
     }
 
-    public static void noteFloatingAction(String label) {
+    public static void noteFloatingAction(String label, boolean controlling) {
         PhoneAccessibilityService ax = instance;
-        if (ax != null && ax.floatingUi != null) ax.floatingUi.noteAgentAction(label);
+        if (ax != null && ax.floatingUi != null) ax.floatingUi.noteAgentAction(label, controlling);
     }
 
     public static void hideOverlayNow() {
