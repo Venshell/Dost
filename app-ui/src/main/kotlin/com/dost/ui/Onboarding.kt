@@ -668,53 +668,25 @@ private fun ApprovalStep(state: DostUiState, callbacks: DostCallbacks, onNext: (
 
 @Composable
 private fun BallImageStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -> Unit) {
-    // Three sources, priority user > agent > default. The default source
-    // is the expression ball, dressed here by colour + shape; picking
-    // 自选图片 opens the system picker at once; agent 提供 needs no
-    // action — a connected agent pushes its avatar via
-    // dost_set_floating_icon.
-    var source by rememberSaveable { mutableStateOf("default") }
+    // Grok Bot form: large preview + name, then the appearance card
+    // (机器人 colour/shape rows, 上传 custom/agent sources).
     StepScaffold(
         title = stringResource(R.string.ui_ball_image),
         primaryText = stringResource(R.string.ui_continue),
         onPrimary = onNext,
     ) {
-        when (source) {
-            "custom" -> BallSourcePreview(
-                icon = LucideIcon.Copy,
-                caption = stringResource(R.string.ui_ball_custom),
-            )
-            "agent" -> BallSourcePreview(
-                icon = null,
-                caption = stringResource(R.string.ui_ball_agent_preview),
-            )
-            else -> {
-                BallPreview(state.ballColor, state.ballShape)
-                BallAppearancePicker(
-                    colorArgb = state.ballColor,
-                    shape = state.ballShape,
-                    onColorChange = callbacks.onBallColorChange,
-                    onShapeChange = callbacks.onBallShapeChange,
-                    onReset = callbacks.onBallAppearanceReset,
-                )
-            }
-        }
-        SelectCard(
-            stringResource(R.string.ui_ball_default), selected = source == "default",
-            onClick = { source = "default" },
-        ) { BodyText(stringResource(R.string.ui_ball_default_desc)) }
-        SelectCard(
-            stringResource(R.string.ui_ball_custom), selected = source == "custom",
-            onClick = { source = "custom"; callbacks.onPickBallImage() },
-        ) { BodyText(stringResource(R.string.ui_ball_custom_desc)) }
-        SelectCard(
-            stringResource(R.string.ui_ball_agent), selected = source == "agent",
-            onClick = { source = "agent" },
-        ) { BodyText(stringResource(R.string.ui_ball_agent_desc)) }
+        BallPreview(state.ballColor, state.ballShape)
+        BallAppearancePicker(
+            colorArgb = state.ballColor,
+            shape = state.ballShape,
+            onColorChange = callbacks.onBallColorChange,
+            onShapeChange = callbacks.onBallShapeChange,
+            onReset = callbacks.onBallAppearanceReset,
+            onPickBallImage = callbacks.onPickBallImage,
+        )
     }
 }
 
-/** Preview placeholder for image sources (custom / agent-provided). */
 @Composable
 private fun BallSourcePreview(icon: LucideIcon?, caption: String) {
     Box(

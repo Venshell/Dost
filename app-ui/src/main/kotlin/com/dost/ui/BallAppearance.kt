@@ -1,5 +1,9 @@
 package com.dost.ui
 
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.widget.ImageView
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -9,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,10 +24,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +51,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
@@ -50,7 +59,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.cos
 import kotlin.math.sin
@@ -165,21 +173,30 @@ internal fun ballShapePath(shape: String, w: Float, h: Float): Path {
     }
 }
 
-/** Eyes sit lower where the silhouette narrows at the top. */
+/**
+ * Default face: eyes in the upper right, tilted, as in the Grok Bot
+ * mark. Shapes that narrow at the top sit a little lower so the eyes
+ * stay inside the silhouette.
+ */
 private fun eyeCenterY(shape: String): Float = when (shape) {
-    "triangle" -> 0.62f
-    "teardrop" -> 0.58f
-    "cloud" -> 0.54f
-    else -> 0.50f
+    "triangle" -> 0.46f
+    "teardrop" -> 0.44f
+    "cloud" -> 0.42f
+    else -> 0.36f
 }
 
 /**
- * Live preview: body recolours/reshapes at once, with an overshoot
- * bounce on every pick (spring, low damping). Eyes invert by body
- * luminance so cream/amber stay readable.
+ * Live preview, Grok Bot form: large bare glyph on the page background
+ * with the name centred under it (no card). Recolours/reshapes at once,
+ * overshoot bounce on every pick. Eyes invert by body luminance.
  */
 @Composable
-internal fun BallPreview(colorArgb: Long, shape: String, modifier: Modifier = Modifier) {
+internal fun BallPreview(
+    colorArgb: Long,
+    shape: String,
+    modifier: Modifier = Modifier,
+    name: String = "Dost",
+) {
     val body by animateColorAsState(Color(colorArgb), tween(200), label = "ball-body")
     val scale = remember { Animatable(1f) }
     var first by remember { mutableStateOf(true) }
@@ -194,46 +211,62 @@ internal fun BallPreview(colorArgb: Long, shape: String, modifier: Modifier = Mo
             spring(dampingRatio = 0.32f, stiffness = Spring.StiffnessMedium),
         )
     }
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(220.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                RoundedCornerShape(20.dp),
-            ),
-        contentAlignment = Alignment.Center,
+    Column(
+        modifier.fillMaxWidth().padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Canvas(
             Modifier
-                .size(132.dp)
+                .size(144.dp)
                 .graphicsLayer { scaleX = scale.value; scaleY = scale.value },
         ) {
-            val path = ballShapePath(shape, size.width, size.height)
-            drawPath(path, body)
-            if (body.luminance() > 0.8f) {
-                drawPath(path, Color(0xFF8B949E), style = Stroke(width = 1.5f))
-            }
-            val eyes = if (body.luminance() > 0.55f) Color(0xFF14161A) else Color(0xFFFFFDF7)
-            val eyeW = size.width * 0.085f
-            val eyeH = size.height * 0.20f
-            val cy = size.height * eyeCenterY(shape)
-            listOf(0.36f, 0.64f).forEach { fx ->
-                drawRoundRect(
-                    color = eyes,
-                    topLeft = Offset(size.width * fx - eyeW / 2, cy - eyeH / 2),
-                    size = Size(eyeW, eyeH),
-                    cornerRadius = CornerRadius(eyeW / 2, eyeW / 2),
-                )
-            }
+            drawBallGlyph(shape, body, size.width, size.height)
+        }
+        Text(
+            name,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** Body silhouette + eyes, shared by preview and shape-row glyphs. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBallGlyph(
+    shape: String,
+    body: Color,
+    w: Float,
+    h: Float,
+) {
+    val path = ballShapePath(shape, w, h)
+    drawPath(path, body)
+    if (body.luminance() > 0.8f) {
+        drawPath(path, Color(0xFF8B949E), style = Stroke(width = 1.5f))
+    }
+    val eyes = if (body.luminance() > 0.55f) Color(0xFF14161A) else Color(0xFFFFFDF7)
+    val eyeW = w * 0.085f
+    val eyeH = h * 0.20f
+    val cy = h * eyeCenterY(shape)
+    listOf(0.55f, 0.77f).forEach { fx ->
+        val center = Offset(w * fx, cy)
+        withTransform({ rotate(20f, center) }) {
+            drawRoundRect(
+                color = eyes,
+                topLeft = Offset(center.x - eyeW / 2, center.y - eyeH / 2),
+                size = Size(eyeW, eyeH),
+                cornerRadius = CornerRadius(eyeW / 2, eyeW / 2),
+            )
         }
     }
 }
 
-/** Colour dots + shape tiles + restore-default. */
+/**
+ * Appearance card, Grok Bot form: 机器人/上传 tabs + Reset in the card
+ * header, then a horizontally scrolling colour-dot row and a
+ * horizontally scrolling shape row (grey glyphs; the selected shape
+ * takes the current colour plus an outline in that colour). The upload
+ * tab holds the custom-image and agent-provided sources.
+ */
 @Composable
 internal fun BallAppearancePicker(
     colorArgb: Long,
@@ -241,77 +274,126 @@ internal fun BallAppearancePicker(
     onColorChange: (Long) -> Unit,
     onShapeChange: (String) -> Unit,
     onReset: () -> Unit,
+    onPickBallImage: () -> Unit = {},
 ) {
     val body by animateColorAsState(Color(colorArgb), tween(200), label = "picker-body")
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PickerLabel(stringResource(R.string.ui_ball_color))
-        BallColors.chunked(6).forEach { row ->
-            Row(Modifier.fillMaxWidth()) {
-                row.forEach { (argb, nameRes) ->
-                    ColorDot(
-                        argb = argb,
-                        name = stringResource(nameRes),
-                        selected = argb == colorArgb,
-                        modifier = Modifier.weight(1f),
-                    ) { onColorChange(argb) }
-                }
-                repeat(6 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-        PickerLabel(stringResource(R.string.ui_ball_shape))
-        BallShapes.chunked(4).forEach { row ->
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                row.forEach { (key, nameRes) ->
-                    ShapeTile(
-                        shape = key,
-                        name = stringResource(nameRes),
-                        body = body,
-                        selected = key == shape,
-                        modifier = Modifier.weight(1f),
-                    ) { onShapeChange(key) }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+    var tab by rememberSaveable { mutableStateOf("robot") }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                RoundedCornerShape(24.dp),
+            ),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, top = 12.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TabPill(stringResource(R.string.ui_ball_tab_robot), tab == "robot") { tab = "robot" }
+            TabPill(stringResource(R.string.ui_ball_tab_upload), tab == "upload") { tab = "upload" }
+            Spacer(Modifier.weight(1f))
             TextButton(
                 onClick = onReset,
                 enabled = colorArgb != BALL_DEFAULT_COLOR || shape != BALL_DEFAULT_SHAPE,
             ) {
-                Text(stringResource(R.string.ui_ball_restore_default))
+                Text(stringResource(R.string.ui_ball_reset))
             }
+        }
+        HorizontalDivider(
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
+        if (tab == "robot") {
+            Row(
+                Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                BallColors.forEach { (argb, nameRes) ->
+                    ColorDot(
+                        argb = argb,
+                        name = stringResource(nameRes),
+                        selected = argb == colorArgb,
+                    ) { onColorChange(argb) }
+                }
+            }
+            HorizontalDivider(
+                Modifier.padding(horizontal = 16.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+            Row(
+                Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BallShapes.forEach { (key, nameRes) ->
+                    ShapeGlyph(
+                        shape = key,
+                        name = stringResource(nameRes),
+                        body = body,
+                        selected = key == shape,
+                    ) { onShapeChange(key) }
+                }
+            }
+        } else {
+            PreferenceRow(
+                title = stringResource(R.string.ui_ball_custom),
+                summary = stringResource(R.string.ui_ball_custom_desc),
+                showChevron = true,
+                onClick = onPickBallImage,
+            )
+            PreferenceDivider()
+            PreferenceRow(
+                title = stringResource(R.string.ui_ball_agent),
+                summary = stringResource(R.string.ui_ball_agent_desc),
+            )
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
 
+/** Segmented tab pill; selected gets a filled container, no outline. */
 @Composable
-private fun PickerLabel(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 8.dp, top = 8.dp),
+private fun TabPill(text: String, selected: Boolean, onClick: () -> Unit) {
+    val container by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
+        tween(200), label = "tab-pill",
     )
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(container)
+            .clickable(role = Role.Tab) { onClick() }
+            .semantics { this.selected = selected }
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (selected) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
-/** Colour dot with a selection ring (ring + gap, not colour alone). */
+/** Large colour dot; selected ring is the dot's own colour, with a gap. */
 @Composable
 private fun ColorDot(
     argb: Long,
     name: String,
     selected: Boolean,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val ring by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        tween(200), label = "dot-ring",
-    )
     Box(
-        modifier
-            .size(48.dp)
+        Modifier
+            .size(56.dp)
             .clickable(role = Role.RadioButton) { onClick() }
             .semantics {
                 contentDescription = name
@@ -321,13 +403,17 @@ private fun ColorDot(
     ) {
         Box(
             Modifier
-                .size(42.dp)
-                .border(2.dp, ring, CircleShape),
+                .size(54.dp)
+                .border(
+                    2.dp,
+                    if (selected) Color(argb) else Color.Transparent,
+                    CircleShape,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier
-                    .size(32.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .background(Color(argb))
                     .border(
@@ -340,53 +426,52 @@ private fun ColorDot(
     }
 }
 
-/** Shape tile: glyph in the current body colour + name below. */
+/**
+ * Shape glyph in the scrolling row: grey when unselected; selected
+ * takes the current body colour, an outline in that colour, and a
+ * slightly larger size. No tile, no label — the name is semantics only.
+ */
 @Composable
-private fun ShapeTile(
+private fun ShapeGlyph(
     shape: String,
     name: String,
     body: Color,
     selected: Boolean,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val borderColor by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outlineVariant,
-        tween(200), label = "tile-border",
+    val glyphColor by animateColorAsState(
+        if (selected) body else Color(0xFF6E7681),
+        tween(200), label = "shape-glyph",
     )
-    val container by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerLow,
-        tween(200), label = "tile-container",
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        if (selected) 1.12f else 1f, tween(200), label = "shape-scale",
     )
-    Column(
-        modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(container)
-            .border(if (selected) 2.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
+    Box(
+        Modifier
+            .width(52.dp)
+            .height(56.dp)
             .clickable(role = Role.RadioButton) { onClick() }
             .semantics {
                 contentDescription = name
                 this.selected = selected
-            }
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(36.dp)) {
-            val path = ballShapePath(shape, size.width, size.height)
-            drawPath(path, body)
-            if (body.luminance() > 0.8f) {
-                drawPath(path, Color(0xFF8B949E), style = Stroke(width = 1.5f))
+        Canvas(
+            Modifier
+                .size(44.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale },
+        ) {
+            if (selected) {
+                // Outline halo: same silhouette stroked wider behind the fill.
+                drawPath(
+                    ballShapePath(shape, size.width, size.height),
+                    glyphColor,
+                    style = Stroke(width = 7f),
+                )
             }
+            drawBallGlyph(shape, glyphColor, size.width, size.height)
         }
-        Text(
-            name,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
     }
 }
 
@@ -412,20 +497,8 @@ internal fun BallAppearanceScreen(
             onColorChange = callbacks.onBallColorChange,
             onShapeChange = callbacks.onBallShapeChange,
             onReset = callbacks.onBallAppearanceReset,
+            onPickBallImage = callbacks.onPickBallImage,
         )
-        PreferenceGroup {
-            PreferenceRow(
-                title = stringResource(R.string.ui_ball_custom),
-                summary = stringResource(R.string.ui_ball_custom_desc),
-                showChevron = true,
-                onClick = callbacks.onPickBallImage,
-            )
-            PreferenceDivider()
-            PreferenceRow(
-                title = stringResource(R.string.ui_ball_agent),
-                summary = stringResource(R.string.ui_ball_agent_desc),
-            )
-        }
         Spacer(Modifier.height(16.dp))
     }
 }

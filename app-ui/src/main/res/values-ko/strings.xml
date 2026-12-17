@@ -227,4 +227,7 @@
     <string name="ui_welcome">Dost, 휴대폰 속 에이전트의 친구.</string>
     <string name="ui_your_screen">내 화면</string>
     <string name="ui_open_legacy">이전 UI 열기</string>
+    <string name="ui_ball_reset">초기화</string>
+    <string name="ui_ball_tab_robot">로봇</string>
+    <string name="ui_ball_tab_upload">업로드</string>
 </resources>

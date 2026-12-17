@@ -66,6 +66,16 @@ data class DostUiState(
     /** Built-in ball body colour (ARGB) and picker shape key. */
     val ballColor: Long = BALL_DEFAULT_COLOR,
     val ballShape: String = BALL_DEFAULT_SHAPE,
+    /**
+     * Ball image sources in app-private storage ("" = none). Priority:
+     * custom while [ballCustomActive] > agent art > built-in ball.
+     * Versions bust preview caches when a file is replaced in place.
+     */
+    val ballCustomImagePath: String = "",
+    val ballCustomImageVersion: Long = 0,
+    val ballCustomActive: Boolean = false,
+    val ballAgentImagePath: String = "",
+    val ballAgentImageVersion: Long = 0,
     val showOverlay: Boolean = true,
     val shizukuEnabled: Boolean = false,
     val accessibilityOn: Boolean = false,
@@ -155,6 +165,10 @@ class DostCallbacks(
     /** Marks an optional vendor row handled ("autostart" / "bg_popup"). */
     val onMarkOptionalHandled: (String) -> Unit = {},
     val onPickBallImage: () -> Unit = {},
+    /** Switch ball source to/from the retained custom image. */
+    val onBallCustomActiveChange: (Boolean) -> Unit = {},
+    /** Delete the custom image; agent art or the default ball shows. */
+    val onClearBallCustomImage: () -> Unit = {},
     val onOpenDefaultAssistantSettings: () -> Unit = {},
     /** Real round-trip check; returns honest result copy. Called off the main thread. */
     val onTestConnection: () -> String = { "" },
