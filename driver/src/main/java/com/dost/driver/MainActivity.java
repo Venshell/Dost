@@ -804,9 +804,9 @@ public class MainActivity extends Activity {
         RadioGroup shapes = new RadioGroup(this);
         shapes.setOrientation(RadioGroup.HORIZONTAL);
         String[][] shapeLabels = {
-                {Prefs.BALL_SHAPE_ROUND, getString(R.string.ball_shape_round)},
-                {Prefs.BALL_SHAPE_SQUIRCLE, getString(R.string.ball_shape_squircle)},
-                {Prefs.BALL_SHAPE_BLOB, getString(R.string.ball_shape_blob)}};
+                {Prefs.BALL_SHAPE_CIRCLE, getString(R.string.ball_shape_round)},
+                {Prefs.BALL_SHAPE_ROUNDED_SQUARE, getString(R.string.ball_shape_squircle)},
+                {Prefs.BALL_SHAPE_HEXAGON, getString(R.string.ball_shape_hexagon)}};
         for (int i = 0; i < shapeLabels.length; i++) {
             RadioButton rb = new RadioButton(this);
             rb.setText(shapeLabels[i][1]);

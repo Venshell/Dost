@@ -49,14 +49,9 @@
     <string name="ui_ball_image_summary">Color, shape, custom image, or provided by agent</string>
     <string name="ui_ball_restore_default">Restore default</string>
     <string name="ui_ball_shape">Shape</string>
-    <string name="ui_ball_shape_capsule">Capsule</string>
     <string name="ui_ball_shape_circle">Circle</string>
-    <string name="ui_ball_shape_cloud">Cloud</string>
-    <string name="ui_ball_shape_flat">Flat round</string>
     <string name="ui_ball_shape_hexagon">Hexagon</string>
     <string name="ui_ball_shape_rounded_square">Rounded square</string>
-    <string name="ui_ball_shape_teardrop">Teardrop</string>
-    <string name="ui_ball_shape_triangle">Triangle</string>
     <string name="ui_ball_when_working">Shown while the agent works</string>
     <string name="ui_battery_whitelist">Battery optimization whitelist</string>
     <string name="ui_bg_popup">Background pop-up</string>

@@ -342,7 +342,7 @@
     <string name="ball_shape_label">内置小球形状</string>
     <string name="ball_shape_round">圆形</string>
     <string name="ball_shape_squircle">圆角方</string>
-    <string name="ball_shape_blob">团子</string>
+    <string name="ball_shape_hexagon">六边形</string>
     <string name="ball_color_label">内置小球颜色</string>
     <!-- Shell approval-card plain-language purposes (m3.19) -->
     <string name="shell_purpose_install">安装一个应用</string>

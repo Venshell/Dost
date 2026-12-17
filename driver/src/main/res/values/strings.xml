@@ -350,7 +350,7 @@
     <string name="ball_shape_label">Built-in ball shape</string>
     <string name="ball_shape_round">Round</string>
     <string name="ball_shape_squircle">Squircle</string>
-    <string name="ball_shape_blob">Blob</string>
+    <string name="ball_shape_hexagon">Hexagon</string>
     <string name="ball_color_label">Built-in ball colour</string>
     <!-- Shell approval-card plain-language purposes (m3.19) -->
     <string name="shell_purpose_install">Install an app</string>

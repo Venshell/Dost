@@ -49,14 +49,9 @@
     <string name="ui_ball_image_summary">颜色、形状、自选图片或 agent 提供</string>
     <string name="ui_ball_restore_default">恢复默认</string>
     <string name="ui_ball_shape">形状</string>
-    <string name="ui_ball_shape_capsule">胶囊</string>
     <string name="ui_ball_shape_circle">圆</string>
-    <string name="ui_ball_shape_cloud">云</string>
-    <string name="ui_ball_shape_flat">扁圆</string>
     <string name="ui_ball_shape_hexagon">六边形</string>
     <string name="ui_ball_shape_rounded_square">圆角方</string>
-    <string name="ui_ball_shape_teardrop">水滴</string>
-    <string name="ui_ball_shape_triangle">三角</string>
     <string name="ui_ball_when_working">agent 工作时显示</string>
     <string name="ui_battery_whitelist">电池优化白名单</string>
     <string name="ui_bg_popup">后台弹出界面</string>

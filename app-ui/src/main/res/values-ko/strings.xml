@@ -49,14 +49,9 @@
     <string name="ui_ball_image_summary">색상, 모양, 사용자 이미지 또는 에이전트 제공</string>
     <string name="ui_ball_restore_default">기본값으로 복원</string>
     <string name="ui_ball_shape">모양</string>
-    <string name="ui_ball_shape_capsule">캡슐</string>
     <string name="ui_ball_shape_circle">원</string>
-    <string name="ui_ball_shape_cloud">구름</string>
-    <string name="ui_ball_shape_flat">납작한 원</string>
     <string name="ui_ball_shape_hexagon">육각형</string>
     <string name="ui_ball_shape_rounded_square">둥근 사각형</string>
-    <string name="ui_ball_shape_teardrop">물방울</string>
-    <string name="ui_ball_shape_triangle">삼각형</string>
     <string name="ui_ball_when_working">에이전트 작업 중에 표시</string>
     <string name="ui_battery_whitelist">배터리 최적화 허용 목록</string>
     <string name="ui_bg_popup">백그라운드 팝업</string>

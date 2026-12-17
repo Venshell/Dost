@@ -53,7 +53,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.stringResource
@@ -70,7 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Ball appearance picker, Grok Bot selection-screen form (colour dots +
+ * Ball appearance picker (colour dots +
  * shape tiles + live preview), original palette/geometry. Selection is
  * persisted by the host and applied to the real floating ball; this file
  * only renders and reports picks.
@@ -96,52 +96,58 @@ internal val BallColors: List<Pair<Long, Int>> = listOf(
     0xFF0A0A0CL to R.string.ui_ball_color_black,
 )
 
-/** 8 shapes, keys shared with driver Prefs. */
+/** 3 shapes, keys shared with driver Prefs. */
 internal val BallShapes: List<Pair<String, Int>> = listOf(
     "circle" to R.string.ui_ball_shape_circle,
-    "flat" to R.string.ui_ball_shape_flat,
     "rounded_square" to R.string.ui_ball_shape_rounded_square,
-    "capsule" to R.string.ui_ball_shape_capsule,
-    "triangle" to R.string.ui_ball_shape_triangle,
     "hexagon" to R.string.ui_ball_shape_hexagon,
-    "cloud" to R.string.ui_ball_shape_cloud,
-    "teardrop" to R.string.ui_ball_shape_teardrop,
 )
 
-/** Shape silhouette inside a w×h box (original geometry). */
+/**
+ * Pre-picker floating-ball geometry, mirrored exactly so the preview is
+ * the ball itself, not a redrawn approximation: viewbox 259 with 15
+ * inset, face centre 114.2705, body 210 across. Circle is the old
+ * default blob row (radius 50%), square the squircle row (28%),
+ * hexagon the hex row (face scale 0.91, true rounded polygon as the
+ * real ball draws it). Eyes are the built-in ball's initial idle
+ * expression rings (parallelized, as GrokBotData serves them): two
+ * capsule eyes whose gaze looks naturally up and to the right.
+ * Eye-ring data converted from nasawz/GrokBot (BSD-3-Clause; see
+ * driver GrokBotData.java for the notice).
+ */
+private const val BALL_VIEWBOX = 259f
+private const val BALL_INSET = 15f
+private const val BALL_FACE_CENTER = 114.2705f
+
+private val BallEyeRings: Array<FloatArray> = arrayOf(
+    floatArrayOf(130.27f,46.01f,132.62f,46.21f,134.89f,46.82f,137.03f,47.83f,138.90f,49.27f,140.40f,51.07f,141.62f,53.10f,142.68f,55.20f,143.72f,57.33f,144.75f,59.46f,145.77f,61.58f,146.78f,63.72f,147.76f,65.86f,148.72f,68.02f,149.64f,70.19f,150.54f,72.37f,151.40f,74.57f,152.03f,76.84f,152.15f,79.19f,151.70f,81.51f,150.66f,83.62f,149.12f,85.40f,147.19f,86.73f,144.99f,87.58f,142.65f,87.90f,140.31f,87.69f,138.07f,86.98f,136.01f,85.82f,134.25f,84.25f,132.85f,82.36f,131.75f,80.27f,130.82f,78.11f,129.91f,75.92f,128.97f,73.75f,128.02f,71.60f,127.04f,69.44f,126.05f,67.31f,125.04f,65.17f,124.01f,63.04f,122.91f,60.96f,121.84f,58.85f,120.99f,56.66f,120.67f,54.33f,121.04f,52.00f,122.08f,49.89f,123.67f,48.16f,125.67f,46.94f,127.92f,46.23f),
+    floatArrayOf(176.70f,37.04f,178.80f,37.56f,180.78f,38.46f,182.60f,39.64f,184.27f,41.02f,185.77f,42.59f,187.09f,44.32f,188.25f,46.15f,189.30f,48.05f,190.30f,49.98f,191.28f,51.91f,192.24f,53.87f,193.17f,55.83f,194.05f,57.82f,194.91f,59.81f,195.72f,61.82f,196.50f,63.85f,197.23f,65.89f,197.92f,67.95f,198.41f,70.06f,198.57f,72.24f,198.33f,74.38f,197.50f,76.38f,195.86f,77.76f,193.74f,78.11f,191.62f,77.68f,189.68f,76.71f,187.95f,75.39f,186.46f,73.82f,185.22f,72.05f,184.19f,70.12f,183.35f,68.13f,182.59f,66.10f,181.84f,64.05f,181.05f,62.03f,180.24f,60.02f,179.39f,58.02f,178.49f,56.04f,177.58f,54.07f,176.63f,52.11f,175.65f,50.18f,174.63f,48.26f,173.58f,46.36f,172.59f,44.42f,171.92f,42.36f,171.83f,40.20f,172.70f,38.24f,174.54f,37.14f),
+)
+
+/** Face scale per shape row (hexagon 0.91, others 1). */
+private fun ballFaceScale(shape: String): Float = if (shape == "hexagon") 0.91f else 1f
+
+/** Body silhouette in canvas coordinates for a w×h box. */
 internal fun ballShapePath(shape: String, w: Float, h: Float): Path {
-    val cx = w / 2
-    val cy = h / 2
+    val side = minOf(w, h)
+    val s = side / BALL_VIEWBOX
+    fun tx(x: Float) = (w - side) / 2 + (x + BALL_INSET) * s
+    fun ty(y: Float) = (h - side) / 2 + (y + BALL_INSET) * s
+    val fc = BALL_FACE_CENTER
+    val bw = 210f
+    val left = fc - bw / 2
+    val top = fc - bw / 2
     return Path().apply {
         when (shape) {
-            "flat" -> addOval(Rect(0f, h * 0.09f, w, h * 0.91f))
-            "rounded_square" -> addRoundRect(
-                RoundRect(Rect(0f, 0f, w, h), CornerRadius(w * 0.28f, h * 0.28f)),
-            )
-            "capsule" -> addRoundRect(
-                RoundRect(
-                    Rect(w * 0.19f, 0f, w * 0.81f, h),
-                    CornerRadius(w * 0.31f, h * 0.32f),
-                ),
-            )
-            "triangle" -> {
-                val r = w * 0.14f
-                moveTo(cx, r * 0.4f)
-                quadraticTo(cx + r * 0.5f, 0f, cx + w * 0.30f, h * 0.52f)
-                lineTo(w - r * 0.6f, h - r)
-                quadraticTo(w, h, w - r * 1.4f, h)
-                lineTo(r * 1.4f, h)
-                quadraticTo(0f, h, r * 0.6f, h - r)
-                lineTo(cx - w * 0.30f, h * 0.52f)
-                quadraticTo(cx - r * 0.5f, 0f, cx, r * 0.4f)
-                close()
-            }
             "hexagon" -> {
                 val pts = (0 until 6).map { i ->
                     val a = Math.PI / 3 * i - Math.PI / 2
-                    Offset(cx + w / 2 * cos(a).toFloat(), cy + h / 2 * sin(a).toFloat())
+                    Offset(
+                        tx(fc + bw / 2 * cos(a).toFloat()),
+                        ty(fc + bw / 2 * sin(a).toFloat()),
+                    )
                 }
-                val corner = w * 0.09f
+                val corner = 18f * s
                 pts.forEachIndexed { i, cur ->
                     val prev = pts[(i + 5) % 6]
                     val next = pts[(i + 1) % 6]
@@ -157,51 +163,18 @@ internal fun ballShapePath(shape: String, w: Float, h: Float): Path {
                 }
                 close()
             }
-            "cloud" -> {
-                addOval(Rect(cx - w * 0.50f, cy - h * 0.02f, cx - w * 0.02f, cy + h * 0.46f))
-                addOval(Rect(cx - w * 0.32f, cy - h * 0.42f, cx + w * 0.26f, cy + h * 0.16f))
-                addOval(Rect(cx + w * 0.04f, cy - h * 0.06f, cx + w * 0.50f, cy + h * 0.40f))
+            else -> {
+                val radiusFrac = if (shape == "rounded_square") 0.28f else 0.5f
+                val r = bw * radiusFrac * s
                 addRoundRect(
                     RoundRect(
-                        Rect(cx - w * 0.44f, cy + h * 0.03f, cx + w * 0.44f, cy + h * 0.36f),
-                        CornerRadius(w * 0.17f, h * 0.17f),
+                        Rect(tx(left), ty(top), tx(left + bw), ty(top + bw)),
+                        CornerRadius(r, r),
                     ),
                 )
             }
-            "teardrop" -> {
-                moveTo(cx, 0f)
-                cubicTo(cx + w * 0.16f, h * 0.30f, w, cy + h * 0.02f, w, cy + h * 0.18f)
-                cubicTo(w, h, cx + w * 0.22f, h, cx, h)
-                cubicTo(cx - w * 0.22f, h, 0f, h, 0f, cy + h * 0.18f)
-                cubicTo(0f, cy + h * 0.02f, cx - w * 0.16f, h * 0.30f, cx, 0f)
-                close()
-            }
-            else -> addOval(Rect(0f, 0f, w, h))
         }
     }
-}
-
-/**
- * Default face: two short slanted pills whose gaze looks naturally
- * up and to the right (the slant carries the gaze; the eyes stay
- * centred-upper, not parked in the corner).
- */
-private fun eyeCenterY(shape: String): Float = when (shape) {
-    "triangle" -> 0.44f
-    "teardrop" -> 0.42f
-    "cloud" -> 0.40f
-    else -> 0.38f
-}
-
-/** Organic tilt per shape, as recorded: glyphs lean, none sits upright. */
-private fun shapeTilt(shape: String): Float = when (shape) {
-    "flat", "capsule" -> -16f
-    "rounded_square" -> 16f
-    "triangle" -> 34f
-    "hexagon" -> 14f
-    "cloud" -> -8f
-    "teardrop" -> 26f
-    else -> 0f
 }
 
 /**
@@ -339,7 +312,12 @@ private fun decodeBallImage(path: String): Drawable? = runCatching {
     }
 }.getOrNull()
 
-/** Body silhouette + eyes, shared by preview and shape-row glyphs. */
+/**
+ * Body + eyes exactly as the floating ball draws them at rest (gaze
+ * centred, blink open): face correction, then sphere projection of
+ * each eye ring, clipped by the body silhouette. Shared by the
+ * preview and the shape-row glyphs.
+ */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBallGlyph(
     shape: String,
     body: Color,
@@ -348,30 +326,49 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBallGlyph(
     eyeOverride: Color? = null,
     outline: Boolean = false,
 ) {
-    // Whole glyph leans; eyes counter-lean less, so the gaze reads
-    // up-right against the body.
-    withTransform({ rotate(shapeTilt(shape), Offset(w / 2, h / 2)) }) {
-        val path = ballShapePath(shape, w, h)
-        if (outline) drawPath(path, body, style = Stroke(width = w * 0.16f))
-        drawPath(path, body)
-        if (body.luminance() > 0.8f) {
-            drawPath(path, Color(0xFFD4D4D8), style = Stroke(width = 1.5f))
-        }
-        val eyes = eyeOverride
-            ?: if (body.luminance() > 0.45f) Color(0xFF171717) else Color(0xFFFFFDF7)
-        val eyeW = w * 0.075f
-        val eyeH = h * 0.14f
-        val cy = h * eyeCenterY(shape)
-        listOf(0.545f, 0.695f).forEach { fx ->
-            val center = Offset(w * fx, cy)
-            withTransform({ rotate(28f, center) }) {
-                drawRoundRect(
-                    color = eyes,
-                    topLeft = Offset(center.x - eyeW / 2, center.y - eyeH / 2),
-                    size = Size(eyeW, eyeH),
-                    cornerRadius = CornerRadius(eyeW / 2, eyeW / 2),
-                )
+    val path = ballShapePath(shape, w, h)
+    if (outline) drawPath(path, body, style = Stroke(width = w * 0.16f))
+    drawPath(path, body)
+    if (body.luminance() > 0.8f) {
+        drawPath(path, Color(0xFFD4D4D8), style = Stroke(width = 1.5f))
+    }
+    val eyes = eyeOverride
+        ?: if (body.luminance() > 0.45f) Color(0xFF171717) else Color(0xFFFFFDF7)
+    val side = minOf(w, h)
+    val s = side / BALL_VIEWBOX
+    fun tx(x: Float) = (w - side) / 2 + (x + BALL_INSET) * s
+    fun ty(y: Float) = (h - side) / 2 + (y + BALL_INSET) * s
+    val fc = BALL_FACE_CENTER
+    val faceScale = ballFaceScale(shape)
+    val radius = 105f * faceScale
+    clipPath(path) {
+        for (ring in BallEyeRings) {
+            // Face correction around the face centre.
+            val corrected = FloatArray(ring.size)
+            var cenX = 0f
+            var cenY = 0f
+            for (i in ring.indices step 2) {
+                corrected[i] = fc + (ring[i] - fc) * faceScale
+                corrected[i + 1] = fc + (ring[i + 1] - fc) * faceScale
+                cenX += corrected[i]
+                cenY += corrected[i + 1]
             }
+            cenX /= 48f
+            cenY /= 48f
+            // Sphere projection at rest (turn 0, gaze centred).
+            val baseLon = kotlin.math.asin(
+                ((cenX - fc) / maxOf(radius, 1f)).coerceIn(-1f, 1f),
+            )
+            val projX = fc + radius * sin(baseLon)
+            val projY = cenY
+            val eyePath = Path()
+            for (i in corrected.indices step 2) {
+                val px = tx(projX + (corrected[i] - cenX))
+                val py = ty(projY + (corrected[i + 1] - cenY))
+                if (i == 0) eyePath.moveTo(px, py) else eyePath.lineTo(px, py)
+            }
+            eyePath.close()
+            drawPath(eyePath, eyes)
         }
     }
 }
