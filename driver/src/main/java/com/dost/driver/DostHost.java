@@ -45,6 +45,9 @@ public final class DostHost {
         public boolean ballGaze;
         /** Ball stays where released instead of snapping to the edge. */
         public boolean ballFreeMove;
+        /** Built-in ball body colour (ARGB) and picker shape key. */
+        public int ballColor;
+        public String ballShape;
         /** Edge glow / status label / agent cursor overlay. */
         public boolean showOverlay;
         public boolean shizukuEnabled;
@@ -120,6 +123,8 @@ public final class DostHost {
         s.ballAlways = Prefs.ballAlwaysShow(app);
         s.ballGaze = Prefs.ballGazeEnabled(app);
         s.ballFreeMove = Prefs.ballFreeMove(app);
+        s.ballColor = Prefs.ballColor(app);
+        s.ballShape = Prefs.ballShape(app);
         s.showOverlay = Prefs.showOverlayEnabled(app);
         s.shizukuEnabled = Prefs.shizukuEnabled(app);
         s.accessibilityOn = accessibilityOn(app);
@@ -256,6 +261,24 @@ public final class DostHost {
 
     public static void setBallFreeMove(Context ctx, boolean enabled) {
         Prefs.setBallFreeMove(ctx.getApplicationContext(), enabled);
+        PhoneAccessibilityService.applyFloatingBallPrefs();
+    }
+
+    public static void setBallColor(Context ctx, int argb) {
+        Prefs.setBallColor(ctx.getApplicationContext(), argb);
+        PhoneAccessibilityService.applyFloatingBallPrefs();
+    }
+
+    public static void setBallShape(Context ctx, String shape) {
+        Prefs.setBallShape(ctx.getApplicationContext(), shape);
+        PhoneAccessibilityService.applyFloatingBallPrefs();
+    }
+
+    /** Colour + shape back to the default black circle. */
+    public static void resetBallAppearance(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        Prefs.setBallColor(app, Prefs.DEFAULT_BALL_COLOR);
+        Prefs.setBallShape(app, Prefs.BALL_SHAPE_CIRCLE);
         PhoneAccessibilityService.applyFloatingBallPrefs();
     }
 

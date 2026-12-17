@@ -55,6 +55,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenSensitive: () -> Unit,
     onOpenApprovalPreview: () -> Unit,
+    onOpenBallAppearance: () -> Unit = {},
 ) {
     var tierDialog by rememberSaveable { mutableStateOf(false) }
     var modeDialog by rememberSaveable { mutableStateOf(false) }
@@ -142,7 +143,7 @@ fun SettingsScreen(
                 title = stringResource(R.string.ui_ball_image),
                 summary = stringResource(R.string.ui_ball_image_summary),
                 showChevron = true,
-                onClick = callbacks.onPickBallImage,
+                onClick = onOpenBallAppearance,
             )
             PreferenceDivider()
             PreferenceRow(

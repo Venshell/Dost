@@ -999,10 +999,23 @@ final class FloatingUi {
             return x * x * (3f - 2f * x);
         }
 
+        /**
+         * Picker shape -> GrokBotData row (face offset/scales/aspect).
+         * Order in SHAPES: blob, pebble, bean, egg, squircle, tablet,
+         * capsule, cylinder, hex, gem, crystal, wedge, shield, dome,
+         * arch, cloud, teardrop, leaf.
+         */
         private int shapeIndex() {
-            if (Prefs.BALL_SHAPE_SQUIRCLE.equals(shape)) return GrokBotData.SHAPE_SQUIRCLE;
-            if (Prefs.BALL_SHAPE_BLOB.equals(shape)) return GrokBotData.SHAPE_PEBBLE;
-            return GrokBotData.SHAPE_BLOB;
+            switch (shape == null ? "" : shape) {
+                case Prefs.BALL_SHAPE_FLAT: return 13;          // dome
+                case Prefs.BALL_SHAPE_ROUNDED_SQUARE: return GrokBotData.SHAPE_SQUIRCLE;
+                case Prefs.BALL_SHAPE_CAPSULE: return 6;        // capsule
+                case Prefs.BALL_SHAPE_TRIANGLE: return 11;      // wedge
+                case Prefs.BALL_SHAPE_HEXAGON: return 8;        // hex
+                case Prefs.BALL_SHAPE_CLOUD: return 15;         // cloud
+                case Prefs.BALL_SHAPE_TEARDROP: return 16;      // teardrop
+                default: return GrokBotData.SHAPE_BLOB;         // circle
+            }
         }
 
         @Override
@@ -1166,16 +1179,100 @@ final class FloatingUi {
             canvas.restore();
         }
 
-        /** Body silhouette from the shape table (CSS border-radius). */
+        /**
+         * Body silhouette. Round family comes from the shape table (CSS
+         * border-radius); triangle / hexagon / cloud / teardrop are true
+         * paths (original geometry, same viewbox) so the picker shapes
+         * read as themselves on screen, not as rounded rectangles.
+         */
         private void bodyPath(int si, float[] sh) {
             float bw = 210f * sh[6];
             float bh = 210f * sh[7];
-            float left = GrokBotData.FACE_CENTER - bw / 2;
-            float top = GrokBotData.FACE_CENTER - bh / 2;
-            float[] radii = parseRadius(GrokBotData.SHAPE_RADIUS[si], bw, bh);
-            rect.set(left, top, left + bw, top + bh);
+            float fc = GrokBotData.FACE_CENTER;
+            float left = fc - bw / 2;
+            float top = fc - bh / 2;
             path.reset();
-            path.addRoundRect(rect, radii, android.graphics.Path.Direction.CW);
+            switch (shape == null ? "" : shape) {
+                case Prefs.BALL_SHAPE_TRIANGLE: {
+                    float r = 30f;
+                    path.moveTo(fc, top + r * 0.4f);
+                    path.quadTo(fc + r * 0.5f, top, fc + bw * 0.30f, top + bh * 0.52f);
+                    path.lineTo(left + bw - r * 0.6f, top + bh - r);
+                    path.quadTo(left + bw, top + bh, left + bw - r * 1.4f, top + bh);
+                    path.lineTo(left + r * 1.4f, top + bh);
+                    path.quadTo(left, top + bh, left + r * 0.6f, top + bh - r);
+                    path.lineTo(fc - bw * 0.30f, top + bh * 0.52f);
+                    path.quadTo(fc - r * 0.5f, top, fc, top + r * 0.4f);
+                    path.close();
+                    return;
+                }
+                case Prefs.BALL_SHAPE_HEXAGON: {
+                    float rx = bw / 2, ry = bh / 2;
+                    float[][] pts = new float[6][2];
+                    for (int i = 0; i < 6; i++) {
+                        double a = Math.PI / 3 * i - Math.PI / 2;
+                        pts[i][0] = fc + rx * (float) Math.cos(a);
+                        pts[i][1] = fc + ry * (float) Math.sin(a);
+                    }
+                    roundedPolygon(pts, 18f);
+                    return;
+                }
+                case Prefs.BALL_SHAPE_CLOUD: {
+                    float s = bw / 210f;
+                    path.addCircle(fc - 54f * s, fc + 22f * s, 50f * s,
+                            android.graphics.Path.Direction.CW);
+                    path.addCircle(fc - 6f * s, fc - 26f * s, 62f * s,
+                            android.graphics.Path.Direction.CW);
+                    path.addCircle(fc + 56f * s, fc + 18f * s, 48f * s,
+                            android.graphics.Path.Direction.CW);
+                    rect.set(fc - 92f * s, fc + 6f * s, fc + 92f * s, fc + 72f * s);
+                    path.addRoundRect(rect, 36f * s, 36f * s,
+                            android.graphics.Path.Direction.CW);
+                    return;
+                }
+                case Prefs.BALL_SHAPE_TEARDROP: {
+                    path.moveTo(fc, top);
+                    path.cubicTo(fc + bw * 0.16f, top + bh * 0.30f,
+                            left + bw, fc + bh * 0.02f,
+                            left + bw, fc + bh * 0.18f);
+                    path.cubicTo(left + bw, top + bh, fc + bw * 0.22f, top + bh,
+                            fc, top + bh);
+                    path.cubicTo(fc - bw * 0.22f, top + bh, left, top + bh,
+                            left, fc + bh * 0.18f);
+                    path.cubicTo(left, fc + bh * 0.02f,
+                            fc - bw * 0.16f, top + bh * 0.30f, fc, top);
+                    path.close();
+                    return;
+                }
+                default: {
+                    float[] radii = parseRadius(GrokBotData.SHAPE_RADIUS[si], bw, bh);
+                    rect.set(left, top, left + bw, top + bh);
+                    path.addRoundRect(rect, radii, android.graphics.Path.Direction.CW);
+                }
+            }
+        }
+
+        /** Polygon with quad-rounded corners into {@link #path}. */
+        private void roundedPolygon(float[][] pts, float corner) {
+            int n = pts.length;
+            for (int i = 0; i < n; i++) {
+                float[] prev = pts[(i + n - 1) % n];
+                float[] cur = pts[i];
+                float[] next = pts[(i + 1) % n];
+                float[] a = toward(cur, prev, corner);
+                float[] b = toward(cur, next, corner);
+                if (i == 0) path.moveTo(a[0], a[1]); else path.lineTo(a[0], a[1]);
+                path.quadTo(cur[0], cur[1], b[0], b[1]);
+            }
+            path.close();
+        }
+
+        private static float[] toward(float[] from, float[] to, float dist) {
+            float dx = to[0] - from[0], dy = to[1] - from[1];
+            float len = (float) Math.hypot(dx, dy);
+            if (len == 0) return from;
+            float k = Math.min(dist, len / 2) / len;
+            return new float[] {from[0] + dx * k, from[1] + dy * k};
         }
 
         /** CSS border-radius shorthand -> 8 radii (x,y per corner TL,TR,BR,BL). */

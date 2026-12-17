@@ -63,6 +63,9 @@ data class DostUiState(
     val ballAlways: Boolean = false,
     val ballGaze: Boolean = true,
     val ballFreeMove: Boolean = false,
+    /** Built-in ball body colour (ARGB) and picker shape key. */
+    val ballColor: Long = BALL_DEFAULT_COLOR,
+    val ballShape: String = BALL_DEFAULT_SHAPE,
     val showOverlay: Boolean = true,
     val shizukuEnabled: Boolean = false,
     val accessibilityOn: Boolean = false,
@@ -121,6 +124,9 @@ class DostCallbacks(
     val onBallAlwaysChange: (Boolean) -> Unit = {},
     val onBallGazeChange: (Boolean) -> Unit = {},
     val onBallFreeMoveChange: (Boolean) -> Unit = {},
+    val onBallColorChange: (Long) -> Unit = {},
+    val onBallShapeChange: (String) -> Unit = {},
+    val onBallAppearanceReset: () -> Unit = {},
     val onShowOverlayChange: (Boolean) -> Unit = {},
     val onUseComposeOverlayChange: (Boolean) -> Unit = {},
     val onGenericShellChange: (Boolean) -> Unit = {},
@@ -158,7 +164,7 @@ class DostCallbacks(
     val onDecidePairing: (Boolean) -> Unit = {},
 )
 
-internal enum class DostScreen { HOME, SETTINGS, SENSITIVE, APPROVAL_PREVIEW, ACTIVITY_LOG }
+internal enum class DostScreen { HOME, SETTINGS, SENSITIVE, APPROVAL_PREVIEW, ACTIVITY_LOG, BALL_APPEARANCE }
 
 @Composable
 fun DostApp(state: DostUiState, callbacks: DostCallbacks) {
@@ -217,6 +223,11 @@ Text(stringResource(R.string.ui_pairing_body, state.pendingPairingName))
                                     onBack = { screen = DostScreen.HOME },
                                     onOpenSensitive = { screen = DostScreen.SENSITIVE },
                                     onOpenApprovalPreview = { screen = DostScreen.APPROVAL_PREVIEW },
+                                    onOpenBallAppearance = { screen = DostScreen.BALL_APPEARANCE },
+                                )
+                                DostScreen.BALL_APPEARANCE -> BallAppearanceScreen(
+                                    state, callbacks,
+                                    onBack = { screen = DostScreen.SETTINGS },
                                 )
                                 DostScreen.SENSITIVE -> SensitiveAppsScreen(
                                     state, callbacks,
@@ -259,7 +270,8 @@ Text(stringResource(R.string.ui_pairing_body, state.pendingPairingName))
 private fun DostDock(screen: DostScreen, onSelect: (DostScreen) -> Unit) {
     val settingsSelected = screen == DostScreen.SETTINGS ||
         screen == DostScreen.SENSITIVE ||
-        screen == DostScreen.APPROVAL_PREVIEW
+        screen == DostScreen.APPROVAL_PREVIEW ||
+        screen == DostScreen.BALL_APPEARANCE
     Row(
         Modifier
             .testTag("dock")

@@ -119,7 +119,7 @@ fun OnboardingFlow(state: DostUiState, callbacks: DostCallbacks) {
                 3 -> GrantStep(state, callbacks, onNext = { go(4) })
                 4 -> PairingStep(state, callbacks, onNext = { go(5) })
                 5 -> ApprovalStep(state, callbacks, onNext = { go(6) })
-                6 -> BallImageStep(callbacks, onNext = { go(7) })
+                6 -> BallImageStep(state, callbacks, onNext = { go(7) })
                 7 -> EntryStep(state, callbacks, onNext = { go(8) })
                 else -> CompleteStep(state, callbacks)
             }
@@ -667,59 +667,36 @@ private fun ApprovalStep(state: DostUiState, callbacks: DostCallbacks, onNext: (
 }
 
 @Composable
-private fun BallImageStep(callbacks: DostCallbacks, onNext: () -> Unit) {
-    // Three sources, priority user > agent > default. Picking 自选图片
-    // opens the system picker at once; agent 提供 needs no action here —
-    // a connected agent pushes its avatar via dost_set_floating_icon.
+private fun BallImageStep(state: DostUiState, callbacks: DostCallbacks, onNext: () -> Unit) {
+    // Three sources, priority user > agent > default. The default source
+    // is the expression ball, dressed here by colour + shape; picking
+    // 自选图片 opens the system picker at once; agent 提供 needs no
+    // action — a connected agent pushes its avatar via
+    // dost_set_floating_icon.
     var source by rememberSaveable { mutableStateOf("default") }
     StepScaffold(
         title = stringResource(R.string.ui_ball_image),
         primaryText = stringResource(R.string.ui_continue),
         onPrimary = onNext,
     ) {
-        // Preview: the ball as it sits on screen, per selected source.
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .border(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                    RoundedCornerShape(20.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            when (source) {
-                "custom" -> Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        Modifier.size(96.dp).clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Lucide(LucideIcon.Copy, MaterialTheme.colorScheme.onSurfaceVariant, size = 32.dp)
-                    }
-                    BodyText(stringResource(R.string.ui_ball_custom))
-                }
-                "agent" -> Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        Modifier.size(96.dp).clip(CircleShape)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        DostFace(size = 64.dp, paused = true)
-                    }
-                    BodyText(stringResource(R.string.ui_ball_agent_preview))
-                }
-                else -> DostFace(size = 120.dp)
+        when (source) {
+            "custom" -> BallSourcePreview(
+                icon = LucideIcon.Copy,
+                caption = stringResource(R.string.ui_ball_custom),
+            )
+            "agent" -> BallSourcePreview(
+                icon = null,
+                caption = stringResource(R.string.ui_ball_agent_preview),
+            )
+            else -> {
+                BallPreview(state.ballColor, state.ballShape)
+                BallAppearancePicker(
+                    colorArgb = state.ballColor,
+                    shape = state.ballShape,
+                    onColorChange = callbacks.onBallColorChange,
+                    onShapeChange = callbacks.onBallShapeChange,
+                    onReset = callbacks.onBallAppearanceReset,
+                )
             }
         }
         SelectCard(
@@ -734,6 +711,43 @@ private fun BallImageStep(callbacks: DostCallbacks, onNext: () -> Unit) {
             stringResource(R.string.ui_ball_agent), selected = source == "agent",
             onClick = { source = "agent" },
         ) { BodyText(stringResource(R.string.ui_ball_agent_desc)) }
+    }
+}
+
+/** Preview placeholder for image sources (custom / agent-provided). */
+@Composable
+private fun BallSourcePreview(icon: LucideIcon?, caption: String) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                RoundedCornerShape(20.dp),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier.size(96.dp).clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (icon != null) {
+                    Lucide(icon, MaterialTheme.colorScheme.onSurfaceVariant, size = 32.dp)
+                } else {
+                    DostFace(size = 64.dp, paused = true)
+                }
+            }
+            BodyText(caption)
+        }
     }
 }
 

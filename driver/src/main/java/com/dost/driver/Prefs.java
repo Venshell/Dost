@@ -103,9 +103,20 @@ final class Prefs {
     /** Built-in expression ball (fallback layer 3): body shape and colour. */
     public static final String KEY_BALL_SHAPE = "ball_shape";
     public static final String KEY_BALL_COLOR = "ball_color";
+    /** Legacy shape values (pre-m3.25 picker); read back normalized below. */
     public static final String BALL_SHAPE_ROUND = "round";
     public static final String BALL_SHAPE_SQUIRCLE = "squircle";
     public static final String BALL_SHAPE_BLOB = "blob";
+    /** The 8 picker shapes. Default is the plain circle. */
+    public static final String BALL_SHAPE_CIRCLE = "circle";
+    public static final String BALL_SHAPE_FLAT = "flat";
+    public static final String BALL_SHAPE_ROUNDED_SQUARE = "rounded_square";
+    public static final String BALL_SHAPE_CAPSULE = "capsule";
+    public static final String BALL_SHAPE_TRIANGLE = "triangle";
+    public static final String BALL_SHAPE_HEXAGON = "hexagon";
+    public static final String BALL_SHAPE_CLOUD = "cloud";
+    public static final String BALL_SHAPE_TEARDROP = "teardrop";
+    public static final int DEFAULT_BALL_COLOR = 0xFF0A0A0C;
     public static final String DEFAULT_HOSTNAME = "dost";
     /** Set by MainActivity once the initial 5-step setup has completed at least once. */
     public static final String KEY_SETUP_COMPLETED = "setup_completed_once";
@@ -604,11 +615,28 @@ final class Prefs {
                         | android.util.Base64.NO_PADDING);
     }
 
+    /** Normalized picker shape; legacy values map to their nearest shape. */
     public static String ballShape(Context ctx) {
         String s = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString(KEY_BALL_SHAPE, BALL_SHAPE_ROUND);
-        return BALL_SHAPE_SQUIRCLE.equals(s) || BALL_SHAPE_BLOB.equals(s)
-                ? s : BALL_SHAPE_ROUND;
+                .getString(KEY_BALL_SHAPE, BALL_SHAPE_CIRCLE);
+        if (s == null) return BALL_SHAPE_CIRCLE;
+        switch (s) {
+            case BALL_SHAPE_CIRCLE:
+            case BALL_SHAPE_FLAT:
+            case BALL_SHAPE_ROUNDED_SQUARE:
+            case BALL_SHAPE_CAPSULE:
+            case BALL_SHAPE_TRIANGLE:
+            case BALL_SHAPE_HEXAGON:
+            case BALL_SHAPE_CLOUD:
+            case BALL_SHAPE_TEARDROP:
+                return s;
+            case BALL_SHAPE_SQUIRCLE:
+                return BALL_SHAPE_ROUNDED_SQUARE;
+            case BALL_SHAPE_BLOB:
+                return BALL_SHAPE_FLAT;
+            default:
+                return BALL_SHAPE_CIRCLE;
+        }
     }
 
     public static void setBallShape(Context ctx, String shape) {
@@ -619,7 +647,7 @@ final class Prefs {
     /** ARGB body colour of the built-in expression ball. */
     public static int ballColor(Context ctx) {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getInt(KEY_BALL_COLOR, 0xFF0A0A0C);
+                .getInt(KEY_BALL_COLOR, DEFAULT_BALL_COLOR);
     }
 
     public static void setBallColor(Context ctx, int argb) {
