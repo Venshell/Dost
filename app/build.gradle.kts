@@ -12,7 +12,10 @@ android {
         applicationId = "com.dost.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 38
+        // 39 was used by the local fork (m3.33-local, same applicationId);
+        // public builds must stay above it or Android refuses the install
+        // as a downgrade on devices running the local build.
+        versionCode = 40
         versionName = "0.1.0-m3.32"
     }
     buildFeatures { compose = true }
