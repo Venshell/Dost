@@ -125,67 +125,6 @@ final class GrokBotData {
         },
     };
 
-    /**
-     * EXPRESSIONS with both eyes rotated to a common tilt. Several source
-     * expressions splay the eyes like a \u516b (each eye leaning outward);
-     * the reference look keeps the two capsules parallel, same angle and
-     * direction. Each elongated eye ring is rotated about its own centroid
-     * halfway toward the pair's mean principal-axis angle, preserving its
-     * shape and position. Near-round rings (dots, arcs) are left alone.
-     */
-    static final float[][][][] PARALLEL_EXPRESSIONS = parallelize(EXPRESSIONS);
-
-    private static float[][][][] parallelize(float[][][][] src) {
-        float[][][][] out = new float[src.length][2][48][2];
-        for (int e = 0; e < src.length; e++) {
-            double[] angle = new double[2];
-            boolean[] elongated = new boolean[2];
-            for (int eye = 0; eye < 2; eye++) {
-                double cx = 0, cy = 0;
-                for (int i = 0; i < 48; i++) { cx += src[e][eye][i][0]; cy += src[e][eye][i][1]; }
-                cx /= 48; cy /= 48;
-                double sxx = 0, syy = 0, sxy = 0;
-                for (int i = 0; i < 48; i++) {
-                    double dx = src[e][eye][i][0] - cx;
-                    double dy = src[e][eye][i][1] - cy;
-                    sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
-                }
-                double theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-                double trace = sxx + syy;
-                double disc = Math.sqrt(Math.max(0,
-                        (sxx - syy) * (sxx - syy) / 4 + sxy * sxy));
-                double major = trace / 2 + disc;
-                double minor = Math.max(1, trace / 2 - disc);
-                // Principal axis; atan2 form gives the major axis directly
-                // when sxx >= syy, otherwise it is the minor axis.
-                if (sxx < syy) theta += Math.PI / 2;
-                angle[eye] = theta;
-                elongated[eye] = major / minor > 1.8;
-            }
-            double delta = angle[1] - angle[0];
-            while (delta > Math.PI / 2) delta -= Math.PI;
-            while (delta < -Math.PI / 2) delta += Math.PI;
-            for (int eye = 0; eye < 2; eye++) {
-                double cx = 0, cy = 0;
-                for (int i = 0; i < 48; i++) { cx += src[e][eye][i][0]; cy += src[e][eye][i][1]; }
-                cx /= 48; cy /= 48;
-                double rot = 0;
-                if (elongated[0] && elongated[1]) {
-                    rot = (eye == 0 ? delta / 2 : -delta / 2);
-                    rot = Math.max(-0.7, Math.min(0.7, rot));
-                }
-                double cos = Math.cos(rot), sin = Math.sin(rot);
-                for (int i = 0; i < 48; i++) {
-                    double dx = src[e][eye][i][0] - cx;
-                    double dy = src[e][eye][i][1] - cy;
-                    out[e][eye][i][0] = (float) (cx + dx * cos - dy * sin);
-                    out[e][eye][i][1] = (float) (cy + dx * sin + dy * cos);
-                }
-            }
-        }
-        return out;
-    }
-
     /** Shape rows: faceX, faceY, faceScaleX, faceScaleY, eyeScale,
      *  squashOnTurn(0/1), aspectX, aspectY; radius CSS in SHAPE_RADIUS.
      *  Order: blob, pebble, bean, egg, squircle, tablet, capsule,
@@ -213,18 +152,4 @@ final class GrokBotData {
     static final int SHAPE_PEBBLE = 1;
     static final int SHAPE_SQUIRCLE = 4;
 
-    /** State pools by ball state (idle, working, approval, paused, dead):
-     *  expression indexes from state_data (idle / working / surprised /
-     *  sleeping / sad), with expression and blink cadences in ms
-     *  (blink max 0 = no auto blink). */
-    static final int[][] STATE_EXPRESSIONS = {
-        {0, 8}, {7, 16, 11, 10}, {3, 21}, {13, 22, 4}, {4, 13, 22},
-    };
-    static final long[][] STATE_CADENCE_MS = {
-        {9000, 16000, 2800, 6000},
-        {1800, 3200, 2800, 5500},
-        {2500, 4000, 1800, 3500},
-        {6000, 10000, 0, 0},
-        {4000, 7000, 4000, 8000},
-    };
 }

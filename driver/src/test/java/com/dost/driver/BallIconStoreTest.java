@@ -30,7 +30,7 @@ public class BallIconStoreTest {
         write("manual.png");
         write("default.png");
         write("working.png");
-        File resolved = BallIconStore.resolve(tmp.getRoot(), true, "manual.png", true);
+        File resolved = BallIconStore.resolve(tmp.getRoot(), true, "manual.png", "working");
         assertEquals("manual.png", resolved.getName());
     }
 
@@ -40,22 +40,37 @@ public class BallIconStoreTest {
         write("idle.webp");
         write("default.png");
         assertEquals("idle.webp",
-                BallIconStore.resolve(tmp.getRoot(), false, "manual.png", false).getName());
+                BallIconStore.resolve(tmp.getRoot(), false, "manual.png", "idle").getName());
         assertEquals("default.png",
-                BallIconStore.resolve(tmp.getRoot(), false, "manual.png", true).getName());
+                BallIconStore.resolve(tmp.getRoot(), false, "manual.png", "working").getName());
     }
 
     @Test
     public void missingCustomFileFallsThrough() throws Exception {
         write("default.gif");
         assertEquals("default.gif",
-                BallIconStore.resolve(tmp.getRoot(), true, "manual.png", false).getName());
+                BallIconStore.resolve(tmp.getRoot(), true, "manual.png", "idle").getName());
     }
 
     @Test
     public void nothingStoredMeansBuiltInBall() {
-        assertNull(BallIconStore.resolve(tmp.getRoot(), true, "manual.png", false));
-        assertNull(BallIconStore.resolve(tmp.getRoot(), false, "", true));
+        assertNull(BallIconStore.resolve(tmp.getRoot(), true, "manual.png", "idle"));
+        assertNull(BallIconStore.resolve(tmp.getRoot(), false, "", "working"));
+    }
+
+    @Test
+    public void canonicalStateArtIsPickedLive() throws Exception {
+        write("surprised.png");
+        write("sleeping.png");
+        write("powering-down.png");
+        write("working.png");
+        write("default.png");
+        assertEquals("surprised.png", BallIconStore.resolve(
+                tmp.getRoot(), false, "", "surprised").getName());
+        assertEquals("sleeping.png", BallIconStore.resolve(
+                tmp.getRoot(), false, "", "sleeping").getName());
+        assertEquals("powering-down.png", BallIconStore.resolve(
+                tmp.getRoot(), false, "", "powering-down").getName());
     }
 
     @Test
@@ -63,7 +78,7 @@ public class BallIconStoreTest {
         write("default.png");
         // A tampered pref must not escape the ball directory.
         assertEquals("default.png", BallIconStore.resolve(
-                tmp.getRoot(), true, "../default.png", false).getName());
+                tmp.getRoot(), true, "../default.png", "idle").getName());
         assertTrue(!BallIconStore.isManualName("manual.bmp"));
         assertTrue(BallIconStore.isManualName("manual.jpg"));
     }
@@ -104,6 +119,6 @@ public class BallIconStoreTest {
         Files.createFile(new File(tmp.getRoot(), "manual.png").toPath());
         write("default.png");
         assertEquals("default.png",
-                BallIconStore.resolve(tmp.getRoot(), true, "manual.png", false).getName());
+                BallIconStore.resolve(tmp.getRoot(), true, "manual.png", "idle").getName());
     }
 }

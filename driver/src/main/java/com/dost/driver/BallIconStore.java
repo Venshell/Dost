@@ -103,17 +103,39 @@ final class BallIconStore {
      * The file the ball shows right now, or null for the built-in ball.
      * Pure file logic so the priority chain is unit-testable.
      */
-    static File resolve(File dir, boolean manualOn, String manualName, boolean working) {
+    static File resolve(File dir, boolean manualOn, String manualName,
+                        String state) {
         if (manualOn && isManualName(manualName)) {
             File manual = new File(dir, manualName);
             if (manual.isFile() && manual.length() > 0) return manual;
             // Missing/corrupt pick falls through to agent art, then default.
         }
-        String[] chain = working
-                ? new String[] {"working", "default", "idle"}
-                : new String[] {"idle", "default"};
-        for (String state : chain) {
-            File f = agentFile(dir, state);
+        // Canonical-state chain: the live state's art first, then the
+        // default fallback slot, then resting art. Surprised keeps
+        // working art in the chain (the session is mid-action);
+        // idle does not, so working-only art rests with the session.
+        // States without a dedicated chain fall back the same way.
+        String[] chain;
+        switch (state == null ? "" : state) {
+            case "working":
+                chain = new String[] {"working", "default", "idle"};
+                break;
+            case "surprised":
+                chain = new String[] {"surprised", "default", "working", "idle"};
+                break;
+            case "sleeping":
+            case "powering-down":
+                chain = new String[] {state, "default", "idle"};
+                break;
+            case "idle":
+                chain = new String[] {"idle", "default"};
+                break;
+            default:
+                chain = new String[] {state, "default", "idle"};
+                break;
+        }
+        for (String s : chain) {
+            File f = agentFile(dir, s);
             if (f != null) return f;
         }
         return null;

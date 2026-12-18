@@ -54,9 +54,8 @@ import org.json.JSONObject;
 final class FloatingUi {
     private static final String TAG = "Dost";
     static final String BALL_DIR = "ball";
-    /** Icon states an agent may upload; the ball picks working/idle/default live. */
-    static final String[] ICON_STATES =
-            {"default", "idle", "working", "waking", "making", "milestone"};
+    /** Canonical icon states (see BallState); the ball picks by live state. */
+    static final String[] ICON_STATES = BallState.ICON_STATES;
 
     private final AccessibilityService service;
     private final WindowManager wm;
@@ -486,10 +485,10 @@ final class FloatingUi {
             ballView.setContentDescription(service.getString(
                     estop ? R.string.ball_desc_estop : R.string.ball_desc));
         }
-        int expr = expressionState();
+        int expr = ballState();
         if (ballIcon != null) {
-            boolean dimmed = expr == ExpressionBallView.STATE_PAUSED
-                    || expr == ExpressionBallView.STATE_DEAD;
+            boolean dimmed = expr == BallState.SLEEPING
+                    || expr == BallState.POWERING_DOWN;
             if (dimmed) {
                 ballIcon.setColorFilter(0xFF808080,
                         android.graphics.PorterDuff.Mode.MULTIPLY);
@@ -511,26 +510,32 @@ final class FloatingUi {
             } else if (bgKnown && luminance(userColor) > 0.55) {
                 body = 0xFF14161A;
             }
-            ballFace.setExpression(expressionState(),
+            ballFace.setExpression(ballState(),
                     Prefs.ballShape(service), body, eyes);
         }
         loadIconIfNeeded();
     }
 
-    /** Expression for the built-in ball, in priority order. */
-    private int expressionState() {
-        if (ApprovalGate.get().hasPending()) return ExpressionBallView.STATE_APPROVAL;
-        if (Prefs.isPaused(service)) return ExpressionBallView.STATE_PAUSED;
+    /**
+     * Dost's own condition -> canonical ball state mapping (the one
+     * place internal conditions are translated; condition names
+     * never enter the BallState vocabulary):
+     * approval pending -> surprised, paused -> sleeping,
+     * virtual display down -> powering-down, recent agent action
+     * -> working, otherwise idle.
+     */
+    private int ballState() {
+        if (ApprovalGate.get().hasPending()) return BallState.SURPRISED;
+        if (Prefs.isPaused(service)) return BallState.SLEEPING;
         VirtualDisplayClient client = VirtualDisplayClient.get();
         if (!client.isAlive() && client.wasDisplayRunning()) {
-            return ExpressionBallView.STATE_DEAD;
+            return BallState.POWERING_DOWN;
         }
         if (System.currentTimeMillis() - lastAgentActionAtMs < 15_000) {
-            return ExpressionBallView.STATE_WORKING;
+            return BallState.WORKING;
         }
-        return ExpressionBallView.STATE_IDLE;
+        return BallState.IDLE;
     }
-
 
     private void ensureBall() {
         if (ballView != null) return;
@@ -724,12 +729,13 @@ final class FloatingUi {
     // ------------------------------------------------------------------ icon
 
     private void loadIconIfNeeded() {
-        boolean working = System.currentTimeMillis() - lastAgentActionAtMs < 15_000
-                && !Prefs.isPaused(service);
         // Priority (BallIconStore): user pick > agent per-state art >
         // built-in expression ball. A missing pick falls through.
+        // Agent art is keyed by canonical ball state (BallState), so
+        // surprised/sleeping/powering-down art shows in those states too.
         File file = BallIconStore.resolve(BallIconStore.dir(service),
-                Prefs.ballIconManual(service), Prefs.ballIconName(service), working);
+                Prefs.ballIconManual(service), Prefs.ballIconName(service),
+                BallState.name(ballState()));
         String key = file == null ? "none"
                 : file.getName() + ":" + file.lastModified() + ":" + file.length();
         // Fallback layer 3 is the built-in expression ball, not a static dot.
@@ -788,27 +794,52 @@ final class FloatingUi {
      * GrokBotData.java for the notice). Rendering here is original Java
      * Canvas code following the reference-engine principles (studied via
      * blessonism/grok-icon-study, no assets copied): flat single-colour
-     * silhouette with tilt and thickness baked into the outline, polygon
-     * eye rings morphing on a sphere projection with a span constraint,
-     * all motion channels on frequency/damping springs at 120Hz substeps.
-     * Shape and colour remain user settings.
+     * standard-shape silhouette drawn upright (true circle, rounded
+     * square, symmetric hexagon), polygon
+     * eye rings placed by {@link EyeGeometry} (scalar morph in native
+     * coordinates, sphere-projection eye placement with per-eye
+     * affine curvature, gaze/pointer translation, span constraint
+     * last), motion channels on springs at 120Hz substeps, calibrated
+     * cell by cell against the local control build (see
+     * docs/EYE-AUDIT.zh-CN.md). Shape and colour remain user settings.
      */
     static final class ExpressionBallView extends View {
-        static final int STATE_IDLE = 0;
-        static final int STATE_WORKING = 1;
-        static final int STATE_APPROVAL = 2;
-        static final int STATE_PAUSED = 3;
-        static final int STATE_DEAD = 4;
 
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path path = new android.graphics.Path();
         private final android.graphics.RectF rect = new android.graphics.RectF();
         /** Current (morphing) eye rings, viewbox coordinates. */
         private final float[][][] rings = new float[2][48][2];
-        /** Spring velocities for the eye rings (units/sec). */
-        private final float[][][] ringVel = new float[2][48][2];
+        /** Snapshot the current morph started from. */
+        private final float[][][] fromRings = new float[2][48][2];
+        /** Scalar morph parameter and its spring velocity. One shared
+         *  parameter for every ring point (see EyeGeometry); entry
+         *  morphs run stiffer than playlist advances. */
+        private float morphX = 1f;
+        private float morphVel;
+        private float morphStiffness = 8f;
+        private int morphTargetIndex;
+        private int poolIdx;
+        private boolean entryPending = true;
+        private long stateAt;
+        /** Blink spring + key queue (lid openness, overshoots > 1). */
+        private float blinkX = 1f;
+        private float blinkVel;
+        private float blinkTarget = 1f;
+        private final java.util.ArrayDeque<long[]> blinkQueue =
+                new java.util.ArrayDeque<>();
+        /** Eye-scale boost spring (state emphasis). */
+        private float eyeScaleX = 1f;
+        private float eyeScaleVel;
         private float gazeVelX;
         private float gazeVelY;
+        /** Touch-pointer channel, native units (see EyeGeometry). */
+        private float pointerX;
+        private float pointerY;
+        /** Wink: idle only, one eye, 320ms cycle. */
+        private long winkAt = Long.MIN_VALUE / 2;
+        private int winkEye;
+        private long winkUntil;
         /** Scratch output of {@link #springStep} (avoids allocation). */
         private float springPos;
 
@@ -824,31 +855,28 @@ final class FloatingUi {
             springPos = pos + vel * h;
             return vel;
         }
-        private int state = STATE_IDLE;
+        private int state = BallState.IDLE;
         private String shape = Prefs.BALL_SHAPE_ROUND;
         private int color = 0xFF0A0A0C;
         private int eyeColor = 0xFFFFFDF7;
         private int shownBody = 0xFF0A0A0C;
         private int shownEyes = 0xFFFFFDF7;
-        private int expressionIndex;
+        /** Gaze in native units (full deflection EyeGeometry.GAZE_X/Y). */
         private float gazeX;
         private float gazeY;
         private float gazeTargetX;
         private float gazeTargetY;
         private long nextGazeAt;
-        // Touch gaze overrides the idle wander: while the finger is down
-        // (or briefly after a tap) the eyes track it; on release they
-        // drift back to centre before the wander resumes.
+        // Touch pointer: while the finger is down (or briefly after a
+        // tap) the eyes track it on the pointer channel; on release
+        // they drift back before the state gaze resumes.
         private float touchGazeX;
         private float touchGazeY;
         private boolean touchHeld;
         private long touchGazeUntil;
         private long touchReturnUntil;
         private long nextBlinkAt;
-        private long blinkStartAt;
         private long lastFrameAt;
-        /** Natural blink: ~105ms close, ~45ms hold, ~150ms open. */
-        private static final long BLINK_MS = 300;
         private long nextExpressionAt;
         private boolean animating;
         private boolean ringsInit;
@@ -860,9 +888,12 @@ final class FloatingUi {
         void setExpression(int newState, String newShape, int newColor, int newEyeColor) {
             if (state != newState) {
                 state = newState;
-                expressionIndex = 0;
+                entryPending = true;
+                stateAt = System.currentTimeMillis();
+                winkUntil = stateAt + 3000 + (long) (Math.random() * 5000);
                 nextExpressionAt = 0;
                 nextBlinkAt = 0;
+                nextGazeAt = 0;
             }
             shape = newShape;
             color = newColor;
@@ -903,98 +934,222 @@ final class FloatingUi {
             return min + (long) (Math.random() * Math.max(1, max - min));
         }
 
+        /** Snapshot current rings and restart the morph spring. */
+        private void morphTo(int next, float stiffness) {
+            if (next == morphTargetIndex && ringsInit) return;
+            float t = clamp(morphX, 0f, 1f);
+            for (int e = 0; e < 2; e++)
+                for (int i = 0; i < 48; i++)
+                    for (int a = 0; a < 2; a++) {
+                        float from = ringsInit
+                                ? fromRings[e][i][a]
+                                : GrokBotData.EXPRESSIONS[next][e][i][a];
+                        float to = GrokBotData.EXPRESSIONS[morphTargetIndex][e][i][a];
+                        fromRings[e][i][a] = from + (to - from) * t;
+                    }
+            morphTargetIndex = next;
+            morphX = ringsInit ? 0f : 1f;
+            morphVel = 0f;
+            morphStiffness = stiffness;
+            ringsInit = true;
+        }
+
+        /**
+         * Blink key queue: close, overshoot open, settle; sometimes
+         * double. Key timings are a subjective retune beyond the
+         * control build (close hold to +90ms, overshoot key at
+         * +190ms, settle +340ms, paired with the stiffer blink
+         * spring below): with the control timings the lid spring
+         * never actually closed (min ~0.13) and never overshot
+         * (max ~1.00), so the blink read as a mushy half-close.
+         */
+        private void queueBlink(long now) {
+            blinkQueue.add(new long[] {now, 50});
+            blinkQueue.add(new long[] {now + 90, 50});
+            blinkQueue.add(new long[] {now + 190, 1080});
+            blinkQueue.add(new long[] {now + 340, 1000});
+            if (Math.random() < 0.14) {
+                blinkQueue.add(new long[] {now + 410, 50});
+                blinkQueue.add(new long[] {now + 500, 50});
+                blinkQueue.add(new long[] {now + 600, 1000});
+            }
+        }
+
+        /** Resting lid by state when no blink key is queued. */
+        private float lidTarget() {
+            switch (state) {
+                case BallState.POWERING_DOWN:
+                    return 0.7f;
+                case BallState.SLEEPING:
+                    return morphX > 0.85f ? 1f : 0.08f;
+                default:
+                    return 1f;
+            }
+        }
+
+        /** Eye-scale boost by state: surprised swells, then settles. */
+        private float boostTarget(long now) {
+            switch (state) {
+                case BallState.SURPRISED: {
+                    float et = Math.min((now - stateAt) / 1200f, 1f);
+                    return 1.15f - et * 0.08f;
+                }
+                case BallState.POWERING_DOWN:
+                    return 0.97f;
+                default:
+                    return 1f;
+            }
+        }
+
+        /** State gaze target in native units; returns the hold ms. */
+        private long nextGaze() {
+            switch (state) {
+                case BallState.WORKING:
+                    gazeTargetX = (float) (Math.random() * 0.8 - 0.4)
+                            * EyeGeometry.GAZE_X;
+                    gazeTargetY = (float) (0.4 + Math.random() * 0.6)
+                            * EyeGeometry.GAZE_Y;
+                    return cadence(1200, 2400);
+                case BallState.SLEEPING:
+                    gazeTargetX = (float) (Math.random() * 0.8 - 0.4)
+                            * EyeGeometry.GAZE_X;
+                    gazeTargetY = (float) (Math.random() * 0.6 - 0.3)
+                            * EyeGeometry.GAZE_Y;
+                    return cadence(2500, 5000);
+                case BallState.POWERING_DOWN:
+                    gazeTargetX = (float) (Math.random() * 0.6 - 0.3)
+                            * EyeGeometry.GAZE_X;
+                    gazeTargetY = (float) (0.6 + Math.random() * 0.4)
+                            * EyeGeometry.GAZE_Y;
+                    return cadence(2800, 5000);
+                case BallState.SURPRISED:
+                    gazeTargetX = 0f;
+                    gazeTargetY = 0f;
+                    return cadence(1600, 2600);
+                default: // idle: gaze rests centred, jitter keeps it alive
+                    gazeTargetX = 0f;
+                    gazeTargetY = 0f;
+                    return cadence(2500, 5500);
+            }
+        }
+
         private final Runnable frame = new Runnable() {
             @Override
             public void run() {
-              try {
-                runFrame();
-              } catch (Throwable t) {
-                Log.e(TAG, "expression ball frame failed", t);
-                animating = false;
-              }
+                try {
+                    runFrame();
+                } catch (Throwable t) {
+                    Log.e(TAG, "expression ball frame failed", t);
+                    animating = false;
+                }
             }
+
             private void runFrame() {
                 if (getVisibility() != VISIBLE || !isShown()) {
                     animating = false;
                     return;
                 }
                 long now = System.currentTimeMillis();
-                long[] cad = GrokBotData.STATE_CADENCE_MS[state];
-                if (now >= nextExpressionAt) {
-                    nextExpressionAt = now + cadence(cad[0], cad[1]);
-                    int[] pool = GrokBotData.STATE_EXPRESSIONS[state];
-                    expressionIndex = pool[(int) (Math.random() * pool.length)];
+                long[] hold = BallState.EYE_HOLD_MS[state];
+                long[] blink = BallState.BLINK_MS[state];
+                int[] pool = BallState.EYE_PLAYLIST[state];
+                if (entryPending) {
+                    // State entry: morph to the playlist head, stiffer.
+                    entryPending = false;
+                    if (stateAt == 0) stateAt = now;
+                    if (winkUntil == 0) {
+                        winkUntil = now + 3000 + (long) (Math.random() * 5000);
+                    }
+                    poolIdx = 0;
+                    morphTo(pool[0], 8f);
+                    nextExpressionAt = now + cadence(hold[0], hold[1]);
+                } else if (now >= nextExpressionAt) {
+                    // Playlist advance: never repeats the current eye.
+                    nextExpressionAt = now + cadence(hold[0], hold[1]);
+                    poolIdx = (poolIdx + 1
+                            + (int) (Math.random() * (pool.length - 1)))
+                            % pool.length;
+                    morphTo(pool[poolIdx], 6f);
                 }
-                if (cad[3] > 0 && now >= nextBlinkAt) {
-                    blinkStartAt = now;
-                    nextBlinkAt = now + cadence(cad[2], cad[3]);
+                if (blink[1] > 0 && now >= nextBlinkAt) {
+                    queueBlink(now);
+                    nextBlinkAt = now + cadence(blink[0], blink[1]);
+                }
+                Long blinkKey = null;
+                while (!blinkQueue.isEmpty() && now >= blinkQueue.peek()[0]) {
+                    blinkKey = blinkQueue.poll()[1];
+                }
+                if (blinkKey != null) blinkTarget = blinkKey / 1000f;
+                else if (blinkQueue.isEmpty()) blinkTarget = lidTarget();
+                // Wink: idle only, every 4.5-10s.
+                if (state == BallState.IDLE && now >= winkUntil) {
+                    winkAt = now;
+                    winkEye = Math.random() < 0.5 ? 0 : 1;
+                    winkUntil = now + 4500 + (long) (Math.random() * 5500);
                 }
                 boolean touchActive = (touchHeld || now < touchGazeUntil)
-                        && (state == STATE_IDLE || state == STATE_WORKING);
+                        && (state == BallState.IDLE || state == BallState.WORKING);
                 boolean returning = !touchActive && now < touchReturnUntil;
-                if (touchActive) {
-                    gazeTargetX = touchGazeX;
-                    gazeTargetY = touchGazeY;
-                    nextGazeAt = Math.max(nextGazeAt, touchReturnUntil + 400);
-                } else if (returning || state != STATE_IDLE) {
-                    // Drift home after the finger lifts; also clears any
-                    // stale idle offset when work/pause/approval starts.
-                    gazeTargetX = 0f;
-                    gazeTargetY = 0f;
-                } else if (now >= nextGazeAt) {
-                    nextGazeAt = now + 1400 + (long) (Math.random() * 1800);
-                    gazeTargetX = (float) (Math.random() * 2 - 1);
-                    gazeTargetY = (float) (Math.random() * 1.2 - 0.6);
+                if (now >= nextGazeAt) {
+                    nextGazeAt = now + nextGaze();
                 }
-                // Spring channels (frequency + damping, 120Hz substeps,
-                // semi-implicit Euler) instead of exponential smoothing:
-                // velocity carries through expression/gaze retargets, so
-                // motion overshoots and settles like the reference engine.
+                if (touchActive) {
+                    nextGazeAt = Math.max(nextGazeAt, touchReturnUntil + 400);
+                }
+                // Spring channels (120Hz substeps, semi-implicit Euler):
+                // morph stiffness 8 entry / 6 advance, blink 34
+                // (subjective retune, see queueBlink),
+                // eye-scale 9 (zeta 0.85), gaze 13 toward state targets
+                // in native units. Touch rides the pointer channel,
+                // smoothed per 60Hz tick, dt-corrected.
                 float dtMs = lastFrameAt == 0 ? 50f
                         : Math.max(8f, Math.min(100f, now - lastFrameAt));
                 lastFrameAt = now;
                 float colorK = 1f - (float) Math.pow(1f - 0.16f, dtMs / 50f);
-                // Track the finger eagerly, wander lazily, return slowly.
-                float gazeFreq = touchActive ? 3.0f : returning ? 0.7f : 1.2f;
-                float[][][] target = GrokBotData.PARALLEL_EXPRESSIONS[expressionIndex];
-                if (!ringsInit) {
-                    for (int e = 0; e < 2; e++)
-                        for (int i = 0; i < 48; i++) {
-                            rings[e][i][0] = target[e][i][0];
-                            rings[e][i][1] = target[e][i][1];
-                        }
-                    ringsInit = true;
-                }
+                float pointerTx = touchActive
+                        ? touchGazeX * EyeGeometry.POINTER_X : 0f;
+                float pointerTy = touchActive
+                        ? touchGazeY * EyeGeometry.POINTER_Y : 0f;
+                float pointerK = 1f - (float) Math.exp(
+                        Math.log(1f - 0.16f) * 60f * dtMs / 1000f);
+                pointerX += (pointerTx - pointerX) * pointerK;
+                pointerY += (pointerTy - pointerY) * pointerK;
                 int steps = Math.max(1, (int) Math.ceil(dtMs / (1000f / 120f)));
                 float h = dtMs / 1000f / steps;
-                float gazeOmega = (float) (2 * Math.PI * gazeFreq);
-                float morphOmega = (float) (2 * Math.PI * 1.6f);
                 for (int s = 0; s < steps; s++) {
+                    morphVel = springStep(morphX, morphVel, 1f,
+                            morphStiffness, 1f, h, 0);
+                    morphX = springPos;
+                    blinkVel = springStep(blinkX, blinkVel, blinkTarget,
+                            34f, 1f, h, 0);
+                    blinkX = springPos;
+                    eyeScaleVel = springStep(eyeScaleX, eyeScaleVel,
+                            boostTarget(now), 9f, 0.85f, h, 0);
+                    eyeScaleX = springPos;
                     gazeVelX = springStep(gazeX, gazeVelX, gazeTargetX,
-                            gazeOmega, 1.0f, h, 0);
+                            13f, 1f, h, 0);
                     gazeX = springPos;
                     gazeVelY = springStep(gazeY, gazeVelY, gazeTargetY,
-                            gazeOmega, 1.0f, h, 0);
+                            13f, 1f, h, 0);
                     gazeY = springPos;
-                    for (int e = 0; e < 2; e++)
-                        for (int i = 0; i < 48; i++)
-                            for (int a = 0; a < 2; a++) {
-                                ringVel[e][i][a] = springStep(
-                                        rings[e][i][a], ringVel[e][i][a],
-                                        target[e][i][a], morphOmega, 0.9f, h, 0);
-                                rings[e][i][a] = springPos;
-                            }
                 }
+                EyeGeometry.lerpRings(fromRings,
+                        GrokBotData.EXPRESSIONS[morphTargetIndex],
+                        clamp(morphX, 0f, 1f), rings);
                 shownBody = lerpColor(shownBody, color, colorK);
                 shownEyes = lerpColor(shownEyes, eyeColor, colorK);
                 invalidate();
-                // 60fps through the blink and while tracking a finger so
-                // the motion is smooth; 20fps is plenty otherwise.
-                boolean blinking = blinkStartAt != 0 && now - blinkStartAt < BLINK_MS;
+                boolean blinking = !blinkQueue.isEmpty()
+                        || Math.abs(blinkX - blinkTarget) > 0.02f
+                        || now < winkAt + 320;
                 boolean gazeMoving = touchActive
-                        || (returning && (Math.abs(gazeX) > 0.02f
-                                || Math.abs(gazeY) > 0.02f));
-                postDelayed(this, blinking || gazeMoving ? 16 : 50);
+                        || Math.abs(gazeVelX) > 1f
+                        || Math.abs(gazeVelY) > 1f
+                        || (returning && (Math.abs(gazeX) > 0.3f
+                                || Math.abs(gazeY) > 0.2f));
+                boolean morphing = Math.abs(morphX - 1f) > 0.01f;
+                postDelayed(this,
+                        blinking || gazeMoving || morphing ? 16 : 50);
             }
         };
 
@@ -1002,33 +1157,6 @@ final class FloatingUi {
         protected void onVisibilityChanged(View changed, int visibility) {
             super.onVisibilityChanged(changed, visibility);
             if (visibility == VISIBLE) startAnim();
-        }
-
-        /**
-         * Eyelid openness 1 (open) to 0.06 (closed) over BLINK_MS:
-         * smoothstep close over the first 35%, brief hold, slower
-         * smoothstep open over the last 50% — the asymmetry and easing
-         * are what make it read as a blink instead of a flicker.
-         */
-        private float blinkOpenness(long now) {
-            if (blinkStartAt == 0) return 1f;
-            long age = now - blinkStartAt;
-            if (age < 0 || age >= BLINK_MS) return 1f;
-            float t = age / (float) BLINK_MS;
-            float closed;
-            if (t < 0.35f) {
-                closed = smoothstep(t / 0.35f);
-            } else if (t < 0.5f) {
-                closed = 1f;
-            } else {
-                closed = 1f - smoothstep((t - 0.5f) / 0.5f);
-            }
-            return 1f - closed * 0.94f;
-        }
-
-        private static float smoothstep(float x) {
-            x = clamp(x, 0f, 1f);
-            return x * x * (3f - 2f * x);
         }
 
         /**
@@ -1067,13 +1195,13 @@ final class FloatingUi {
             float scale = side / GrokBotData.VIEWBOX;
             canvas.scale(scale, scale);
             canvas.translate(GrokBotData.VIEWBOX_INSET, GrokBotData.VIEWBOX_INSET);
-            if (state == STATE_APPROVAL) {
+            if (state == BallState.SURPRISED) {
                 float phase = (now % 700) / 700f;
                 canvas.translate(0, -(float) Math.sin(phase * Math.PI) * 10f);
             }
             int body = shownBody;
-            if (state == STATE_PAUSED) body = dim(body, 0.55f);
-            if (state == STATE_DEAD) body = dim(body, 0.7f);
+            if (state == BallState.SLEEPING) body = dim(body, 0.55f);
+            if (state == BallState.POWERING_DOWN) body = dim(body, 0.7f);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(body);
 
@@ -1081,148 +1209,57 @@ final class FloatingUi {
 
             int si = shapeIndex();
             float[] sh = GrokBotData.SHAPES[si];
-            float turn = (state == STATE_IDLE || state == STATE_WORKING)
-                    ? gazeX * 0.5f : 0f;
-            float bodyScale = sh[5] > 0 ? Math.max((float) Math.cos(turn), 0.55f) : 1f;
-            // Flat silhouette (reference-engine form): tilt and thickness
-            // are baked into the outline itself, single-colour fill, no
-            // side shading and no runtime extrusion shading. The front
-            // face is offset right by half the thickness; the silhouette
-            // is the convex hull of front+back outlines, whole body
-            // tilted -15.8 degrees (measured on the reference). Eyes are
-            // drawn independently on the front face and never follow the
-            // background tilt.
-            float tiltDeg = -15.8f;
-            float thick = 0.16f * 210f;
+            // Standard shapes, drawn upright as themselves: circle is
+            // a true circle, rounded_square an upright rounded square,
+            // hexagon a symmetric rounded hexagon. No thickness
+            // extrusion and no whole-body tilt — layering those on a
+            // standard outline only stretches it into a tilted oval /
+            // widened rectangle / irregular hexagon. Eyes are placed
+            // on the same outline by EyeGeometry's sphere projection.
             canvas.translate(fc, fc);
             canvas.scale(0.92f, 0.92f);
             canvas.translate(-fc, -fc);
-            android.graphics.Path silhouette = hullPath(outlinePoints(si, sh, thick / 2),
-                    outlinePoints(si, sh, -thick / 2));
-            bodyPathAt(si, sh, thick / 2);
-            android.graphics.Path front = new android.graphics.Path(path);
+            float[][] outline = outlinePoints(si, sh);
+            bodyPathAt(si, sh);
+            android.graphics.Path bodyPath = new android.graphics.Path(path);
             canvas.save();
-            canvas.rotate(tiltDeg, fc, fc);
-            canvas.translate(fc, fc);
-            canvas.scale(bodyScale, 1);
-            canvas.translate(-fc, -fc);
-            canvas.drawPath(silhouette, paint);
-            canvas.clipPath(front);
-            canvas.translate(fc, fc);
-            canvas.scale(1 / bodyScale, 1);
-            canvas.translate(-fc, -fc);
-            canvas.rotate(-tiltDeg, fc, fc);
+            canvas.drawPath(bodyPath, paint);
+            canvas.clipPath(bodyPath);
 
-            double tiltRad = Math.toRadians(tiltDeg);
-            float originX = fc + sh[0] + thick / 2 * (float) Math.cos(tiltRad);
-            float originY = fc + sh[1] + thick / 2 * (float) Math.sin(tiltRad);
-            float radius = 105f * Math.min(sh[2], sh[3]);
-            float gazeDx = clamp(gazeX, -1, 1) * 13.2f;
-            float gazeDy = clamp(gazeY, -1, 1) * 8.4f;
-            float blinkScale = blinkOpenness(now);
+            // Shape eye parameters: face scale, eye-scale proportion
+            // and drawn/native body size, calibrated per shape so eye
+            // proportions relative to the standard body match the
+            // control build (docs/EYE-AUDIT.zh-CN.md).
+            float faceScaleX = sh[2];
+            float faceScaleY = sh[3];
+            float eyeScaleProp = 1f;
+            float bodyScale = 210f / 228.541f;
+            if (Prefs.BALL_SHAPE_ROUNDED_SQUARE.equals(shape)) {
+                eyeScaleProp = 1.095f;
+                bodyScale = 210f / 228.44f;
+            } else if (Prefs.BALL_SHAPE_HEXAGON.equals(shape)) {
+                eyeScaleProp = 0.979f;
+                bodyScale = 210f / 238.92f;
+            }
+            boolean touchActive = (touchHeld || now < touchGazeUntil)
+                    && (state == BallState.IDLE || state == BallState.WORKING);
+            int wink = now < winkAt + 320 ? winkEye : -1;
+            float winkFrac = wink >= 0 ? (now - winkAt) / 320f : 0f;
+            EyeGeometry.Result placed = EyeGeometry.place(
+                    rings, fc, faceScaleX, faceScaleY,
+                    eyeScaleProp, bodyScale,
+                    gazeX, gazeY, pointerX, pointerY, touchActive,
+                    blinkX, eyeScaleX, clamp(morphX, 0f, 1f),
+                    wink, winkFrac, true, now, outline);
             paint.setColor(shownEyes);
             for (int e = 0; e < 2; e++) {
-                // Face correction, then sphere projection (geometry.dart).
-                float[][] corrected = new float[48][2];
-                float cxSum = 0, cySum = 0;
-                for (int i = 0; i < 48; i++) {
-                    corrected[i][0] = originX + (rings[e][i][0] - fc) * sh[2];
-                    corrected[i][1] = originY + (rings[e][i][1] - fc) * sh[3];
-                    cxSum += corrected[i][0];
-                    cySum += corrected[i][1];
-                }
-                float cenX = cxSum / 48f;
-                float cenY = cySum / 48f;
-                float baseLon = (float) Math.asin(
-                        clamp((cenX - originX) / Math.max(radius, 1f), -1, 1));
-                float lon = baseLon + turn;
-                float depth = (float) Math.cos(lon);
-                if (depth <= 0.02f) continue;
-                float perspective = Math.max(depth, 0.02f)
-                        / Math.max((float) Math.cos(baseLon), 0.02f);
-                float projX = originX + radius * (float) Math.sin(lon) + gazeDx;
-                float projY = cenY + gazeDy;
-                // Span constraint: clamp the eye centre inside the body
-                // span at its y, so eyes never leave the silhouette.
-                float spanDy = (projY - originY) / Math.max(radius, 1f);
-                float halfSpan = radius * (float) Math.sqrt(
-                        Math.max(0f, 1f - spanDy * spanDy));
-                projX = clamp(projX, originX - Math.max(halfSpan - 12f, 0f),
-                        originX + Math.max(halfSpan - 12f, 0f));
-                float scaleX = clamp(perspective * sh[4], 0.02f, 2.4f);
-                float scaleY = clamp(sh[4], 0.02f, 2.4f);
-                // Blink on the sphere, not in screen space: lift each
-                // ring point onto the ball, compress its tangent-plane
-                // coordinate perpendicular to the eye's long axis toward
-                // the great circle through the eye centre, then project
-                // back. The closed eye is therefore a curved arc that
-                // follows the ball (and the capsule's tilt) instead of
-                // a flat horizontal slit from a screen-space scaleY.
-                // Openness 1 reproduces the open ring exactly.
-                float sxx = 0, syy = 0, sxy = 0;
-                for (int i = 0; i < 48; i++) {
-                    float dx = corrected[i][0] - cenX;
-                    float dy = corrected[i][1] - cenY;
-                    sxx += dx * dx;
-                    syy += dy * dy;
-                    sxy += dx * dy;
-                }
-                float disc = (float) Math.sqrt(Math.max(0f,
-                        (sxx - syy) * (sxx - syy) / 4f + sxy * sxy));
-                float lambdaMax = (sxx + syy) / 2f + disc;
-                float lambdaMin = Math.max((sxx + syy) / 2f - disc, 0.0001f);
-                float axisX = 1f, axisY = 0f;
-                if (lambdaMax / lambdaMin >= 1.44f) {
-                    float theta = 0.5f * (float) Math.atan2(2f * sxy, sxx - syy);
-                    axisX = (float) Math.cos(theta);
-                    axisY = (float) Math.sin(theta);
-                }
-                float invR = 1f / Math.max(radius, 1f);
-                float pcx = (projX - originX) * invR;
-                float pcy = (projY - originY) * invR;
-                float pcz = (float) Math.sqrt(Math.max(0f, 1f - pcx * pcx - pcy * pcy));
-                float pcNorm = (float) Math.sqrt(pcx * pcx + pcy * pcy + pcz * pcz);
-                if (pcNorm < 0.0001f) { pcx = 0f; pcy = 0f; pcz = 1f; pcNorm = 1f; }
-                pcx /= pcNorm; pcy /= pcNorm; pcz /= pcNorm;
-                // Tangent basis at the eye centre: t along the long
-                // axis, perp = centre x t across it.
-                float axisDot = axisX * pcx + axisY * pcy;
-                float tx = axisX - axisDot * pcx;
-                float ty = axisY - axisDot * pcy;
-                float tz = -axisDot * pcz;
-                float tNorm = (float) Math.sqrt(tx * tx + ty * ty + tz * tz);
-                if (tNorm < 0.0001f) { tx = 1f; ty = 0f; tz = 0f; tNorm = 1f; }
-                tx /= tNorm; ty /= tNorm; tz /= tNorm;
-                float qx = pcy * tz - pcz * ty;
-                float qy = pcz * tx - pcx * tz;
-                float qz = pcx * ty - pcy * tx;
+                if (!placed.visible[e]) continue;
                 path.reset();
-                for (int i = 0; i < 48; i++) {
-                    float openX = projX + (corrected[i][0] - cenX) * scaleX;
-                    float openY = projY + (corrected[i][1] - cenY) * scaleY;
-                    float px = openX, py = openY;
-                    if (blinkScale < 0.999f) {
-                        float u = (openX - originX) * invR;
-                        float v = (openY - originY) * invR;
-                        float z = (float) Math.sqrt(Math.max(0f, 1f - u * u - v * v));
-                        float n = (float) Math.sqrt(u * u + v * v + z * z);
-                        if (n >= 0.0001f) {
-                            u /= n; v /= n; z /= n;
-                            float alpha = u * tx + v * ty + z * tz;
-                            float beta = (u * qx + v * qy + z * qz) * blinkScale;
-                            float gamma = u * pcx + v * pcy + z * pcz;
-                            float sx = alpha * tx + beta * qx + gamma * pcx;
-                            float sy = alpha * ty + beta * qy + gamma * pcy;
-                            float sz = alpha * tz + beta * qz + gamma * pcz;
-                            float sn = (float) Math.sqrt(sx * sx + sy * sy + sz * sz);
-                            if (sn >= 0.0001f) {
-                                px = originX + radius * sx / sn;
-                                py = originY + radius * sy / sn;
-                            }
-                        }
-                    }
-                    if (i == 0) path.moveTo(px, py);
-                    else path.lineTo(px, py);
+                for (int k = 0; k < 48; k++) {
+                    if (k == 0) path.moveTo(placed.points[e][k][0],
+                            placed.points[e][k][1]);
+                    else path.lineTo(placed.points[e][k][0],
+                            placed.points[e][k][1]);
                 }
                 path.close();
                 canvas.drawPath(path, paint);
@@ -1236,10 +1273,10 @@ final class FloatingUi {
          * before the picker; hexagon is a true rounded polygon so it
          * reads as itself, not as a rounded rectangle.
          */
-        private void bodyPathAt(int si, float[] sh, float dx) {
+        private void bodyPathAt(int si, float[] sh) {
             float bw = 210f * sh[6];
             float bh = 210f * sh[7];
-            float fc = GrokBotData.FACE_CENTER + dx;
+            float fc = GrokBotData.FACE_CENTER;
             float left = fc - bw / 2;
             float top = GrokBotData.FACE_CENTER - bh / 2;
             path.reset();
@@ -1282,11 +1319,11 @@ final class FloatingUi {
             return new float[] {from[0] + dx * k, from[1] + dy * k};
         }
 
-        /** Sampled outline points of the front/back face, shifted by dx. */
-        private float[][] outlinePoints(int si, float[] sh, float dx) {
+        /** Sampled outline points of the standard body shape. */
+        private float[][] outlinePoints(int si, float[] sh) {
             float bw = 210f * sh[6];
             float bh = 210f * sh[7];
-            float cx = GrokBotData.FACE_CENTER + dx;
+            float cx = GrokBotData.FACE_CENTER;
             float cy = GrokBotData.FACE_CENTER;
             java.util.ArrayList<float[]> pts = new java.util.ArrayList<>();
             if (Prefs.BALL_SHAPE_HEXAGON.equals(shape)) {
@@ -1326,49 +1363,6 @@ final class FloatingUi {
                 }
             }
             return pts.toArray(new float[0][]);
-        }
-
-        /** Convex hull (monotone chain) of two point sets as a closed path. */
-        private static android.graphics.Path hullPath(float[][] a, float[][] b) {
-            java.util.ArrayList<float[]> pts = new java.util.ArrayList<>();
-            for (float[] p : a) pts.add(p);
-            for (float[] p : b) pts.add(p);
-            pts.sort((p, q) -> p[0] != q[0]
-                    ? Float.compare(p[0], q[0]) : Float.compare(p[1], q[1]));
-            java.util.ArrayList<float[]> lower = new java.util.ArrayList<>();
-            java.util.ArrayList<float[]> upper = new java.util.ArrayList<>();
-            for (float[] p : pts) {
-                while (lower.size() >= 2 && cross(
-                        lower.get(lower.size() - 2), lower.get(lower.size() - 1), p) <= 0) {
-                    lower.remove(lower.size() - 1);
-                }
-                lower.add(p);
-            }
-            for (int i = pts.size() - 1; i >= 0; i--) {
-                float[] p = pts.get(i);
-                while (upper.size() >= 2 && cross(
-                        upper.get(upper.size() - 2), upper.get(upper.size() - 1), p) <= 0) {
-                    upper.remove(upper.size() - 1);
-                }
-                upper.add(p);
-            }
-            android.graphics.Path hull = new android.graphics.Path();
-            boolean first = true;
-            for (int i = 0; i < lower.size() - 1; i++) {
-                float[] p = lower.get(i);
-                if (first) { hull.moveTo(p[0], p[1]); first = false; }
-                else hull.lineTo(p[0], p[1]);
-            }
-            for (int i = 0; i < upper.size() - 1; i++) {
-                float[] p = upper.get(i);
-                hull.lineTo(p[0], p[1]);
-            }
-            hull.close();
-            return hull;
-        }
-
-        private static float cross(float[] o, float[] a, float[] b) {
-            return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
         }
 
         /** CSS border-radius shorthand -> 8 radii (x,y per corner TL,TR,BR,BL). */

@@ -356,10 +356,10 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "dost_set_floating_icon",
-		"description": "Set the floating-ball icon shown on the phone while you drive it, from your own avatar art. image_base64 is a PNG/JPEG/WebP (animated WebP ok) or GIF image, up to 2 MiB, applied immediately and kept in app-private storage. state picks which moment it covers: default, idle, working (shown while you act), waking, making or milestone; upload several states to animate the ball through your session. The user can override or clear it in Dost Settings.",
+		"description": "Set the floating-ball icon shown on the phone while you drive it, from your own avatar art. image_base64 is a PNG/JPEG/WebP (animated WebP ok) or GIF image, up to 2 MiB, applied immediately and kept in app-private storage. state picks which ball state it covers: default (fallback slot) or any canonical ball state — Lifecycle (sleeping, waking, idle, listening, thinking, searching, working), Reactions (excited, surprised, suspicious, angry, drowsy, happy, curious, confused, bored, proud, shy, sad, laughing, scared, playful, celebrate), Agent morphs (orbit, radar, progress), Product lifecycle (spawning, humming, loading, dictating, writing, sending, receiving, uploading, notifying, alerting, dragging, bouncing, powering-down); upload several states to animate the ball through your session. The user can override or clear it in Dost Settings.",
 		"inputSchema": schema([]string{"image_base64"}, map[string]any{
 			"image_base64": prop("string", "Base64-encoded image bytes (PNG/JPEG/WebP/GIF, max 2 MiB)."),
-			"state":        enumProp("Which ball state this art covers (default: default).", "default", "idle", "working", "waking", "making", "milestone"),
+			"state":        enumProp("Which ball state this art covers (default: default).", "default", "sleeping", "waking", "idle", "listening", "thinking", "searching", "working", "excited", "surprised", "suspicious", "angry", "drowsy", "happy", "curious", "confused", "bored", "proud", "shy", "sad", "laughing", "scared", "playful", "celebrate", "orbit", "radar", "progress", "spawning", "humming", "loading", "dictating", "writing", "sending", "receiving", "uploading", "notifying", "alerting", "dragging", "bouncing", "powering-down"),
 		}),
 	},
 	{

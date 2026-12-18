@@ -651,11 +651,9 @@ final class RpcDispatcher {
      */
     private JSONObject setFloatingIcon(JSONObject p) throws Exception {
         String state = p.optString("state", "default").trim().toLowerCase(java.util.Locale.ROOT);
-        boolean known = false;
-        for (String s : FloatingUi.ICON_STATES) if (s.equals(state)) known = true;
-        if (!known) {
+        if (!BallState.isIconState(state)) {
             throw BridgeException.notSent("invalid_args",
-                    "state must be one of default/idle/working/waking/making/milestone.");
+                    "state must be default or a canonical ball state (see BallState).");
         }
         String b64 = p.optString("image_base64", "");
         if (b64.isEmpty()) {
