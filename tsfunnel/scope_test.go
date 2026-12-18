@@ -71,6 +71,8 @@ func TestReadOnlyScopeCannotControl(t *testing.T) {
 		"mobile_type":             {"text": "hello"},
 		"mobile_swipe":            {"direction": "down"},
 		"mobile_press_button":     {"action": "home"},
+		"mobile_pinch":            {"scale": 2},
+		"dost_clipboard":          {"action": "read"},
 		"mobile_open_app":         {"package": "com.example"},
 		"dost_open_url":           {"url": "https://example.com"},
 		"dost_reply_notification": {"key": "k", "text": "ok"},

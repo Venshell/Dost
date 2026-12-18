@@ -12,3 +12,4 @@
 - [x] 急停锁定无可见状态/恢复入口：resume 无调用方，用户只能杀进程恢复；主界面与悬浮球须显示状态并提供恢复
 - [x] 首轮启动闪退：BridgeService.onCreate → Alerts.pick → UiStrings 静态初始化找不到 android-app/res 抛 IllegalStateException；改走 APK 资源或懒加载兜底
 - [x] Shizuku 状态实时显示：界面绑定 binder_alive 实时刷新，服务死了变灰加一键拉起；同时显示服务 uid/启动模式（shell 2000 / root 0），root 模式明示 agent 实际拿到 root 权限（上游设计即身份=启动者身份，用户普遍默认以为是 ADB shell，认知差由 Dost 界面补）
+- [x] 虚拟屏方向动态适配（2026-12-18 用户提出）：虚拟屏跟随前台应用方向，横屏应用给横屏、竖屏应用给竖屏；现状固定竖屏，横屏游戏（如三角洲行动）被硬塞进大竖屏。需确认切换时是重建 display 还是 resize，并处理小窗预览与坐标映射同步

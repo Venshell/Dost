@@ -234,6 +234,15 @@ fun SettingsScreen(
                 title = stringResource(R.string.ui_version),
                 value = state.versionName.ifBlank { "—" },
             )
+            if (state.updateVersion.isNotBlank()) {
+                PreferenceDivider()
+                PreferenceRow(
+                    title = stringResource(R.string.ui_update_available),
+                    summary = state.updateVersion,
+                    showChevron = true,
+                    onClick = { callbacks.onOpenUpdate(state.updateUrl) },
+                )
+            }
             PreferenceDivider()
             PreferenceRow(
                 title = stringResource(R.string.ui_license),

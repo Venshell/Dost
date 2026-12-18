@@ -19,16 +19,21 @@ type toolSpec struct {
 }
 
 var toolActions = map[string]toolSpec{
-	"dost_get_device_state":   {"status", false, screenNone},
-	"mobile_snapshot":         {"get_tree", false, screenRead},
-	"mobile_screenshot":       {"screenshot", false, screenRead},
-	"wait_for_node":           {"wait", false, screenRead},
-	"mobile_list_apps":        {"list_apps", false, screenNone},
-	"dost_get_notifications":  {"get_notifications", false, screenNone},
-	"mobile_click":            {"click", true, screenControl},
-	"mobile_type":             {"type", true, screenControl},
-	"mobile_swipe":            {"scroll", true, screenControl},
-	"mobile_press_button":     {"global_action", true, screenControl},
+	"dost_get_device_state":  {"status", false, screenNone},
+	"mobile_snapshot":        {"get_tree", false, screenRead},
+	"mobile_screenshot":      {"screenshot", false, screenRead},
+	"wait_for_node":          {"wait", false, screenRead},
+	"mobile_list_apps":       {"list_apps", false, screenNone},
+	"dost_get_notifications": {"get_notifications", false, screenNone},
+	"mobile_click":           {"click", true, screenControl},
+	"mobile_type":            {"type", true, screenControl},
+	"mobile_swipe":           {"scroll", true, screenControl},
+	"mobile_press_button":    {"global_action", true, screenControl},
+	"mobile_pinch":           {"pinch", true, screenControl},
+	// Sensitive: cards under BALANCED/STRICT (policy); mutating so a
+	// read-only token cannot read the clipboard. No screen lease:
+	// it neither reads nor drives the display.
+	"dost_clipboard":          {"clipboard", true, screenNone},
 	"mobile_open_app":         {"open_app", true, screenControl},
 	"dost_open_url":           {"open_url", true, screenControl},
 	"dost_reply_notification": {"reply_notification", true, screenNone},
@@ -188,10 +193,31 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "mobile_press_button",
-		"description": "System action: back, home, recents, notifications (open the shade) or wake. wake reports honestly whether the screen came on and cannot unlock a locked phone.",
+		"description": "System action: back, home, recents, notifications (open the shade), quick_settings (open the quick-settings panel), dismiss_notifications (close the shade), lock (turn the screen off and lock; Android 9+) or wake. wake reports honestly whether the screen came on and cannot unlock a locked phone.",
 		"inputSchema": schema([]string{"action"}, map[string]any{
-			"action":      enumProp("", "back", "home", "recents", "notifications", "wake"),
+			"action":      enumProp("", "back", "home", "recents", "notifications", "quick_settings", "dismiss_notifications", "lock", "wake"),
 			"return_tree": returnTreeProp,
+		}),
+	},
+	{
+		"name":        "mobile_pinch",
+		"description": "Two-finger pinch around a centre point (default screen centre): scale > 1 spreads the fingers (zoom in), scale < 1 closes them (zoom out); or give start_distance and end_distance (full finger separation in screen pixels) instead of scale. Reports the effective scale after on-screen clamping. Returns the settled tree like other input tools.",
+		"inputSchema": schema(nil, map[string]any{
+			"x":              prop("integer", "Centre x in screen pixels (default: screen centre)."),
+			"y":              prop("integer", "Centre y in screen pixels (default: screen centre)."),
+			"scale":          prop("number", "Zoom factor 0.1-10: >1 zoom in, <1 zoom out."),
+			"start_distance": prop("integer", "Initial finger separation in pixels; use with end_distance instead of scale."),
+			"end_distance":   prop("integer", "Final finger separation in pixels."),
+			"duration_ms":    prop("integer", "Gesture duration (default 400, max 3000)."),
+			"return_tree":    returnTreeProp,
+		}),
+	},
+	{
+		"name":        "dost_clipboard",
+		"description": "Read or write the system clipboard. Sensitive (clipboards hold passwords and codes): it approval-cards under BALANCED and STRICT, and a read-only token cannot call it. action read returns text; an empty clipboard or an Android 10+ background-read refusal returns not_sent / clipboard_unavailable_or_empty (the two cannot be told apart) instead of a fake empty string. action write sets text and reports verified when a read-back confirms it. The approval card never shows clipboard content.",
+		"inputSchema": schema([]string{"action"}, map[string]any{
+			"action": enumProp("", "read", "write"),
+			"text":   prop("string", "Text to put on the clipboard (write only)."),
 		}),
 	},
 	{
@@ -270,7 +296,7 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "vdisplay_status",
-		"description": "State of the hidden virtual display (separate from the main screen): running, display_id, size, size_source, flag_tier, display_group_id, has_own_focus, frame_count, last frame age, uptime_ms, last_action, idle_ms and idle_timeout_ms (the session auto-stops after about 30 idle minutes), last_death_note / restarted_after_death / last_stop_reason when they happened, plus probe diagnostics. Never starts anything.",
+		"description": "State of the hidden virtual display (separate from the main screen): running, display_id, size, size_source, flag_tier, display_group_id, has_own_focus, frame_count, last frame age, uptime_ms, last_action, idle_ms and idle_timeout_ms (the session auto-stops after about 30 idle minutes), last_death_note / restarted_after_death / last_stop_reason when they happened, plus probe diagnostics. Never starts anything. The display auto-adapts orientation to the foreground app (in-place resize, same display id; orientation and last_orientation_switch say where it stands), so width/height may swap between calls — re-read them instead of caching.",
 		"inputSchema": schema(nil, map[string]any{}),
 	},
 	{

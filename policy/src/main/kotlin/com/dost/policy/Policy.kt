@@ -35,7 +35,7 @@ class PolicyEngine(
         const val CARD_COOLDOWN_MS = 60_000L
         const val ESTOP_COOLDOWN_MS = 3_000L
         private val SCREEN_TOOLS = setOf(
-            "mobile_screenshot", "mobile_click", "mobile_type", "mobile_swipe",
+            "mobile_screenshot", "mobile_click", "mobile_type", "mobile_swipe", "mobile_pinch",
             "mobile_press_button", "mobile_open_app", "dost_open_url", "start_intent",
             "dost_shell", "dost_ui_dump", "dost_input_text", "mobile_snapshot",
             "wait_for_node", "vdisplay_tree",
@@ -49,7 +49,7 @@ class PolicyEngine(
         /** Tools that actually control a screen; only these light/renew the marquee lease.
          *  Reads, shell, notifications and icon uploads are not driving. */
         private val CONTROL_TOOLS = setOf(
-            "mobile_click", "mobile_type", "mobile_swipe", "mobile_press_button",
+            "mobile_click", "mobile_type", "mobile_swipe", "mobile_pinch", "mobile_press_button",
             "mobile_open_app", "dost_open_url", "start_intent", "dost_input_text",
             "vdisplay_open_app", "vdisplay_click", "vdisplay_swipe", "vdisplay_key",
             "vdisplay_type",
@@ -342,7 +342,7 @@ class PolicyEngine(
         // gated by its own approval + own-data read block below, and must not
         // be denied just because Dost happens to be in front.
         if (driver.foregroundPackage() == own && call.tool in setOf(
-                "mobile_click", "mobile_type", "mobile_swipe", "mobile_screenshot",
+                "mobile_click", "mobile_type", "mobile_swipe", "mobile_pinch", "mobile_screenshot",
                 "mobile_press_button", "dost_input_text"))
             return err(DostError.SELF_TARGET_BLOCKED, "Dost's own window is in front; input/capture blocked.")
         if (call.tool == "dost_shell" || call.tool == "dost_ui_dump") {
@@ -410,6 +410,12 @@ class PolicyEngine(
             id = call.id, tool = call.tool,
             title = call.args["title"]?.toString() ?: call.tool,
             detail = call.args["detail"]?.toString() ?: call.args["question"]?.toString()
+                ?: if (call.tool == "dost_clipboard") {
+                    val act = call.args["action"]?.toString() ?: "read"
+                    val chars = (call.args["text"]?.toString()?.length ?: 0)
+                    if (act == "write") "action: write ($chars chars, content not shown)"
+                    else "action: read (clipboard content is not shown on this card)"
+                } else null
                 ?: shellCommand?.let {
                     if (it.length > 600) it.take(600) +
                         "\n…[truncated: command is ${it.length} chars, only the first 600 shown]"

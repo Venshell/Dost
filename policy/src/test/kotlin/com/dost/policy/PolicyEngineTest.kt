@@ -441,4 +441,36 @@ class PolicyEngineTest {
         assertTrue(e.execute(ToolCall("2", "dost_get_device_state")) is ToolResult.Ok)
     }
 
+
+    @Test fun clipboardCardsInBalancedAndCardHidesContent() {
+        val (e, d, pres) = engine(policy = ApprovalPolicy.BALANCED).first
+        val (t, box) = async {
+            e.execute(ToolCall("1", "dost_clipboard",
+                mapOf("action" to "write", "text" to "hunter2-secret")))
+        }
+        assertEquals(1, pres.presented.size)
+        val req = pres.presented.peek()
+        assertFalse(req.detail.contains("hunter2-secret"))
+        assertTrue(req.detail.contains("write"))
+        pres.decide(true); t.join(2000)
+        assertTrue(box[0] is ToolResult.Ok)
+        assertEquals(listOf("dost_clipboard"), d.calls.toList())
+    }
+    @Test fun clipboardReadCardsInBalanced() {
+        val (e, _, pres) = engine(policy = ApprovalPolicy.BALANCED).first
+        val (t, box) = async {
+            e.execute(ToolCall("1", "dost_clipboard", mapOf("action" to "read")))
+        }
+        assertEquals(1, pres.presented.size)
+        pres.decide(false); t.join(2000)
+        assertTrue(box[0] is ToolResult.Err)
+    }
+    @Test fun pinchIsWriteTier() {
+        assertEquals(RiskLevel.WRITE, ToolRegistry.spec("mobile_pinch")?.risk)
+        assertEquals(RiskLevel.SENSITIVE, ToolRegistry.spec("dost_clipboard")?.risk)
+        val (e, d, _) = engine(policy = ApprovalPolicy.BALANCED).first
+        assertTrue(e.execute(ToolCall("1", "mobile_pinch",
+            mapOf("scale" to 2.0))) is ToolResult.Ok)
+        assertEquals(listOf("mobile_pinch"), d.calls.toList())
+    }
 }

@@ -166,14 +166,14 @@ cannot loosen it; only the user can do that in Dost.
 
 ## MCP tool surface
 
-The current contract exposes **33 tools**. Names follow the mobile-mcp core
+The current contract exposes **35 tools**. Names follow the mobile-mcp core
 where a shared concept exists, with `vdisplay_*` for the virtual display and
 `dost_*` for Dost-specific control and safety operations.
 
 | Group | Tools |
 | --- | --- |
 | Device & policy | `dost_get_device_state`, `dost_get_policy`, `dost_downgrade_policy`, `dost_release_control`, `dost_ask` |
-| Main display | `mobile_snapshot`, `mobile_screenshot`, `mobile_click`, `mobile_type`, `mobile_swipe`, `wait_for_node`, `mobile_press_button`, `mobile_list_apps`, `mobile_open_app`, `dost_open_url`, `start_intent` |
+| Main display | `mobile_snapshot`, `mobile_screenshot`, `mobile_click`, `mobile_type`, `mobile_swipe`, `mobile_pinch`, `dost_clipboard`, `wait_for_node`, `mobile_press_button`, `mobile_list_apps`, `mobile_open_app`, `dost_open_url`, `start_intent` |
 | Notifications | `dost_get_notifications`, `dost_reply_notification` |
 | Virtual display | `vdisplay_create`, `vdisplay_status`, `vdisplay_open_app`, `vdisplay_tree`, `vdisplay_screenshot`, `vdisplay_click`, `vdisplay_swipe`, `vdisplay_type`, `vdisplay_key`, `vdisplay_wait`, `vdisplay_stop` |
 | Optional Shizuku tools | `dost_shell`, `dost_ui_dump`, `dost_input_text` |

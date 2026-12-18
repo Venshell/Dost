@@ -156,13 +156,13 @@ agent 可以调用 `dost_downgrade_policy` 收紧自己的档位，但不能放�
 
 ## MCP 工具面
 
-当前契约公开 **33 个工具**。已有共同概念时沿用 mobile-mcp 命名核心；
+当前契约公开 **35 个工具**。已有共同概念时沿用 mobile-mcp 命名核心；
 虚拟屏工具使用 `vdisplay_*`，Dost 特有的操控与安全操作使用 `dost_*`。
 
 | 分组 | 工具 |
 | --- | --- |
 | 设备与策略 | `dost_get_device_state`、`dost_get_policy`、`dost_downgrade_policy`、`dost_release_control`、`dost_ask` |
-| 主屏 | `mobile_snapshot`、`mobile_screenshot`、`mobile_click`、`mobile_type`、`mobile_swipe`、`wait_for_node`、`mobile_press_button`、`mobile_list_apps`、`mobile_open_app`、`dost_open_url`、`start_intent` |
+| 主屏 | `mobile_snapshot`、`mobile_screenshot`、`mobile_click`、`mobile_type`、`mobile_swipe`、`mobile_pinch`、`dost_clipboard`、`wait_for_node`、`mobile_press_button`、`mobile_list_apps`、`mobile_open_app`、`dost_open_url`、`start_intent` |
 | 通知 | `dost_get_notifications`、`dost_reply_notification` |
 | 虚拟屏 | `vdisplay_create`、`vdisplay_status`、`vdisplay_open_app`、`vdisplay_tree`、`vdisplay_screenshot`、`vdisplay_click`、`vdisplay_swipe`、`vdisplay_type`、`vdisplay_key`、`vdisplay_wait`、`vdisplay_stop` |
 | 可选 Shizuku 工具 | `dost_shell`、`dost_ui_dump`、`dost_input_text` |

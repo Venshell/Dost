@@ -101,6 +101,8 @@ final class ScreenTree {
         String resId = "";
         boolean clickable, longClickable, editable, scrollable, checkable, checked;
         boolean focused, selected, enabled, password, hasValue;
+        /** Compose AndroidView container, or a node inside one (native subtree). */
+        boolean androidView, inAndroidView;
         /** Folded into a clickable ancestor's line. */
         boolean consumed;
         /** Survives into the tree as a line of its own. */
@@ -119,11 +121,28 @@ final class ScreenTree {
         }
     }
 
+    /**
+     * Compose hosts a native View through AndroidView; the accessibility
+     * node for the host carries className "android.view.View" (older
+     * Compose) or the wrapped view's class, and the wrapped subtree hangs
+     * below it as ordinary children. There is no reliable class marker,
+     * so the signal used here is structural: a node whose class is a
+     * plain View/ViewGroup with labeled or interactive descendants is
+     * treated as an embedded-native container for labeling purposes.
+     * Traversal itself never prunes by class (see buildTree), so the
+     * subtree is always walked; this only annotates lines so an agent
+     * knows the content is native-embedded rather than Compose semantics.
+     */
+    static boolean isAndroidViewHost(String cls) {
+        return "AndroidView".equals(cls);
+    }
+
     static N describe(AccessibilityNodeInfo node) {
         N n = new N();
         n.node = node;
         node.getBoundsInScreen(n.b);
         n.cls = shortClass(node.getClassName());
+        n.androidView = isAndroidViewHost(n.cls);
         n.resId = shortResId(node.getViewIdResourceName());
         n.clickable = node.isClickable();
         n.longClickable = node.isLongClickable();
@@ -196,6 +215,7 @@ final class ScreenTree {
                     continue;
                 }
                 N k = describe(c);
+                k.inAndroidView = n.androidView || n.inAndroidView;
                 if (k.hidden) hidden[0]++;
                 n.kids.add(k);
                 queue.add(new Object[] {k, depth + 1});
@@ -249,10 +269,11 @@ final class ScreenTree {
         boolean below = false;
         for (N k : n.kids) below |= selectLines(k, onlyInteractive);
         // A few pixels peeking out from under a bar are not a usable target.
-        boolean self = !n.consumed && n.b.width() >= 6 && n.b.height() >= 6
-                && (!onlyInteractive || n.interactive() || n.labeled());
+        boolean self = !n.consumed && n.b.right - n.b.left >= 6 && n.b.bottom - n.b.top >= 6
+                && (!onlyInteractive || n.interactive() || n.labeled() || n.androidView);
         if (self && onlyInteractive && below && !n.labeled() && n.resId.isEmpty()
-                && !n.editable && !n.scrollable && !n.checkable && !n.focused) {
+                && !n.editable && !n.scrollable && !n.checkable && !n.focused
+                && !n.androidView) {
             self = false;
         }
         n.keep = self;
@@ -341,6 +362,8 @@ final class ScreenTree {
         if (n.selected) sb.append(" selected");
         if (!n.enabled) sb.append(" disabled");
         if (n.password) sb.append(n.hasValue ? " password(filled)" : " password");
+        if (n.androidView) sb.append(" androidview");
+        else if (n.inAndroidView) sb.append(" in-androidview");
         sb.append(" [").append(n.b.left).append(',').append(n.b.top).append(',')
                 .append(n.b.right).append(',').append(n.b.bottom).append(']');
     }
@@ -363,6 +386,8 @@ final class ScreenTree {
         if (n.selected) o.put("selected", true);
         if (!n.enabled) o.put("enabled", false);
         if (n.password) o.put("password", true);
+        if (n.androidView) o.put("android_view", true);
+        else if (n.inAndroidView) o.put("in_android_view", true);
         o.put("bounds", boundsJson(n.b));
         return o;
     }

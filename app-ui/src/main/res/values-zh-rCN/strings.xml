@@ -244,4 +244,5 @@
     <string name="ui_shizuku_ungranted">运行中（uid %1$d），未授权，点按授权</string>
     <string name="ui_shizuku_root">以 root 运行（uid 0），Agent 实际拿到 root，不是 ADB shell</string>
     <string name="ui_shizuku_shell">以 shell 运行（uid %1$d）</string>
+    <string name="ui_update_available">有新版本</string>
 </resources>

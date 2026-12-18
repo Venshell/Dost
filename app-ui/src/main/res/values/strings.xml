@@ -244,4 +244,5 @@
     <string name="ui_shizuku_ungranted">Running (uid %1$d), not granted — tap to grant</string>
     <string name="ui_shizuku_root">Running as root (uid 0) — agents get root, not ADB shell</string>
     <string name="ui_shizuku_shell">Running as shell (uid %1$d)</string>
+    <string name="ui_update_available">Update available</string>
 </resources>

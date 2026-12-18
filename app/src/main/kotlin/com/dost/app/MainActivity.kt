@@ -35,6 +35,8 @@ class MainActivity : ComponentActivity() {
 
     private var uiState by mutableStateOf(DostUiState())
     private var installedApps: List<Pair<String, String>> = emptyList()
+    private var updateVersion = ""
+    private var updateUrl = ""
 
     private val pickBallImage =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -81,6 +83,7 @@ class MainActivity : ComponentActivity() {
         DostHost.ensureServiceStarted(this)
         requestNotificationPermissionIfNeeded()
         migrateLegacyBallImageUri()
+        checkForUpdate()
         refresh()
         setContent {
             LaunchedEffect(Unit) {
@@ -174,6 +177,8 @@ class MainActivity : ComponentActivity() {
             versionName = runCatching {
                 packageManager.getPackageInfo(packageName, 0).versionName ?: ""
             }.getOrDefault(""),
+            updateVersion = updateVersion,
+            updateUrl = updateUrl,
         )
     }
 
@@ -280,7 +285,57 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(this, com.dost.driver.MainActivity::class.java))
         },
         onDecidePairing = { DostHost.decidePairing(it); refresh() },
+        onOpenUpdate = { url ->
+            // User-triggered only: open the release page; download and
+            // install stay in the browser / system installer.
+            if (url.isNotBlank()) {
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    .onFailure { toast("无法打开浏览器") }
+            }
+        },
     )
+
+    /**
+     * Once per launch, ask GitHub for the latest Dost release and
+     * surface a settings row when it is newer than the installed
+     * build. Any failure (offline, rate-limited, no releases yet) is
+     * silent: no toast, no row, no retry loop.
+     */
+    private fun checkForUpdate() {
+        Thread({
+            runCatching {
+                val installed = packageManager.getPackageInfo(packageName, 0).versionName
+                    ?: return@runCatching
+                val conn = java.net.URL(
+                    "https://api.github.com/repos/Venshell/Dost/releases/latest",
+                ).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                conn.setRequestProperty("User-Agent", "Dost-Android")
+                if (conn.responseCode != 200) return@runCatching
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = org.json.JSONObject(body)
+                val tag = json.optString("tag_name")
+                if (!com.dost.driver.UpdateCheck.isNewer(tag, installed)) return@runCatching
+                // Prefer a direct APK asset; fall back to the release page.
+                var url = json.optString("html_url")
+                val assets = json.optJSONArray("assets")
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(i) ?: continue
+                        if (asset.optString("name").endsWith(".apk", ignoreCase = true)) {
+                            url = asset.optString("browser_download_url", url)
+                            break
+                        }
+                    }
+                }
+                updateVersion = tag
+                updateUrl = url
+                runOnUiThread { refresh() }
+            }
+        }, "dost-update-check").start()
+    }
 
     /**
      * Real local round-trip, judged on the actual MCP address and Funnel

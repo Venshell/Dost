@@ -1652,6 +1652,127 @@ public class PhoneAccessibilityService extends AccessibilityService {
         return runGesture(p, durationMs);
     }
 
+    /** Two simultaneous strokes (pinch): both fingers move over the same span. */
+    private Gesture runPinchGesture(Path a, Path b, long durationMs) {
+        GestureDescription gd = new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(a, 0, durationMs))
+                .addStroke(new GestureDescription.StrokeDescription(b, 0, durationMs))
+                .build();
+        CountDownLatch latch = new CountDownLatch(1);
+        AtomicReference<Gesture> result = new AtomicReference<>(Gesture.TIMEOUT);
+        boolean dispatched = dispatchGesture(gd, new GestureResultCallback() {
+            @Override
+            public void onCompleted(GestureDescription gestureDescription) {
+                result.set(Gesture.COMPLETED);
+                latch.countDown();
+            }
+
+            @Override
+            public void onCancelled(GestureDescription gestureDescription) {
+                result.set(Gesture.CANCELLED);
+                latch.countDown();
+            }
+        }, null);
+        if (!dispatched) return Gesture.REJECTED;
+        try {
+            latch.await(durationMs + 2000, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        return result.get();
+    }
+
+    /**
+     * mobile_pinch: two fingers around a centre point. scale > 1 spreads
+     * (zoom in), scale < 1 closes (zoom out). start_distance/end_distance
+     * (full finger separation in px) may be given instead of scale.
+     * Fingers travel horizontally; endpoints are clamped on screen and
+     * the effective scale is reported, never silently different.
+     */
+    public JSONObject pinch(JSONObject p) throws Exception {
+        int[] size = screenSize();
+        int cx = p.optInt("x", size[0] / 2);
+        int cy = p.optInt("y", size[1] / 2);
+        double scale = p.optDouble("scale", 0);
+        int startDist = p.optInt("start_distance", 0);
+        int endDist = p.optInt("end_distance", 0);
+        if (startDist > 0 && endDist > 0) {
+            scale = (double) endDist / startDist;
+        } else if (scale > 0) {
+            if (startDist <= 0) startDist = Math.min(size[0], size[1]) / 4;
+            endDist = (int) Math.round(startDist * scale);
+        } else {
+            throw BridgeException.notSent("invalid_args",
+                    "pinch needs scale (>1 zoom in, <1 zoom out) or start_distance+end_distance.");
+        }
+        if (scale < 0.1 || scale > 10) {
+            throw BridgeException.notSent("invalid_args", "scale must be 0.1-10.");
+        }
+        startDist = Math.max(40, Math.min(startDist, size[0] - 16));
+        endDist = Math.max(40, Math.min(endDist, size[0] - 16));
+        if (cx < 0 || cy < 0 || cx >= size[0] || cy >= size[1]) {
+            throw BridgeException.notSent("out_of_bounds",
+                    "Centre (" + cx + "," + cy + ") is outside the "
+                            + size[0] + "x" + size[1] + " screen.");
+        }
+        int duration = Math.max(80, Math.min(p.optInt("duration_ms", 400), 3000));
+        guardInput(false);
+        aimCursor(cx, cy);
+        rejectIfCovered(cx, cy, -1, false);
+        int ax1 = clamp(cx - startDist / 2, 4, size[0] - 5);
+        int ax2 = clamp(cx - endDist / 2, 4, size[0] - 5);
+        int bx1 = clamp(cx + startDist / 2, 4, size[0] - 5);
+        int bx2 = clamp(cx + endDist / 2, 4, size[0] - 5);
+        Path a = new Path();
+        a.moveTo(ax1, cy);
+        a.lineTo(ax2, cy);
+        Path b = new Path();
+        b.moveTo(bx1, cy);
+        b.lineTo(bx2, cy);
+        Snapshot before = snapshot();
+        long at = now();
+        requireCompleted(runPinchGesture(a, b, duration));
+        JSONObject out = new JSONObject();
+        out.put("outcome", BridgeException.SENT);
+        out.put("method", "gesture_pinch");
+        out.put("scale", (double) (bx2 - ax2) / Math.max(1, bx1 - ax1));
+        out.put("start_distance", bx1 - ax1);
+        out.put("end_distance", bx2 - ax2);
+        out.put("duration_ms", duration);
+        finishAction(out, before, at, p);
+        return out;
+    }
+
+    private static int clamp(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(v, hi));
+    }
+
+    /**
+     * Desired orientation of the app on a virtual display, from its top
+     * application window's bounds: a landscape-locked app letterboxed in
+     * a portrait display shows a wide window, and vice versa. Returns
+     * Boolean.TRUE for landscape, FALSE for portrait, null when no app
+     * window is readable or the window is near-square (no signal).
+     * outPkg[0] receives the foreground package when known.
+     */
+    Boolean virtualDisplayWantsLandscape(int displayId, String[] outPkg) {
+        for (int pass = 0; pass < 3; pass++) {
+            for (AccessibilityWindowInfo w : windowsForDisplay(displayId)) {
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                if (pass == 0 && !w.isActive()) continue;
+                if (pass == 1 && !w.isFocused()) continue;
+                Rect r = new Rect();
+                w.getBoundsInScreen(r);
+                if (r.width() < 100 || r.height() < 100) continue;
+                if (outPkg != null) outPkg[0] = windowPackage(w);
+                if (r.width() > r.height() * 6 / 5) return Boolean.TRUE;
+                if (r.height() > r.width() * 6 / 5) return Boolean.FALSE;
+                return null;
+            }
+        }
+        return null;
+    }
+
     // ---------------------------------------------------------------- screenshot
 
     private volatile int shotScreenW, shotScreenH, shotImageW, shotImageH;
@@ -2776,8 +2897,26 @@ public class PhoneAccessibilityService extends AccessibilityService {
         else if ("home".equals(a)) code = GLOBAL_ACTION_HOME;
         else if ("recents".equals(a)) code = GLOBAL_ACTION_RECENTS;
         else if ("notifications".equals(a)) code = GLOBAL_ACTION_NOTIFICATIONS;
+        else if ("quick_settings".equals(a)) code = GLOBAL_ACTION_QUICK_SETTINGS;
+        else if ("dismiss_notifications".equals(a)) code = GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE;
+        else if ("lock".equals(a)) {
+            if (Build.VERSION.SDK_INT < 28) {
+                throw BridgeException.notSent("unsupported",
+                        "lock needs Android 9 (API 28) or newer; this phone is API "
+                                + Build.VERSION.SDK_INT + ".");
+            }
+            code = GLOBAL_ACTION_LOCK_SCREEN;
+        }
         else throw BridgeException.notSent("invalid_args", "Unsupported global action: " + a);
 
+        if ("lock".equals(a) && !isScreenOn()) {
+            // Already off: locking is a no-op, report it honestly.
+            out.put("outcome", BridgeException.SENT);
+            out.put("action", a);
+            out.put("already_off", true);
+            out.put("screen_on", false);
+            return out;
+        }
         if (!isScreenOn()) throw BridgeException.notSent("screen_off", "The screen is off.");
         Snapshot before = snapshot();
         long at = now();
@@ -2786,6 +2925,12 @@ public class PhoneAccessibilityService extends AccessibilityService {
         }
         out.put("outcome", BridgeException.SENT);
         out.put("action", a);
+        if ("lock".equals(a)) {
+            // The tree now is the keyguard's; report state, not its content.
+            out.put("screen_on", isScreenOn());
+            out.put("is_locked", isLocked());
+            return out;
+        }
         finishAction(out, before, at, p);
         return out;
     }

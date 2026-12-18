@@ -50,6 +50,8 @@ final class GuardWiring {
         map("mobile_type", "type");
         map("mobile_swipe", "scroll");
         map("mobile_press_button", "global_action");
+        map("mobile_pinch", "pinch");
+        map("dost_clipboard", "clipboard");
         map("mobile_open_app", "open_app");
         map("mobile_list_apps", "list_apps");
         map("wait_for_node", "wait");

@@ -256,6 +256,8 @@ public final class VirtualDisplayMain {
                     return start(req);
                 case "status":
                     return status();
+                case "resize":
+                    return resize(req);
                 case "launch":
                     return launch(req);
                 case "screenshot":
@@ -420,6 +422,81 @@ public final class VirtualDisplayMain {
             return tiers;
         }
 
+        /**
+         * Resize the live display in place (orientation adaptation).
+         * VirtualDisplay.resize keeps the same display id and tasks, so
+         * apps keep their state and only relayout — unlike release +
+         * recreate, which destroys content on removal. The ImageReader
+         * is swapped for one at the new size and handed over via
+         * setSurface before the old reader closes, so frames keep
+         * flowing. On failure the old size/surface stay in force.
+         */
+        private synchronized JSONObject resize(JSONObject req) throws Exception {
+            requireDisplay();
+            int w = req.optInt("width", 0);
+            int h = req.optInt("height", 0);
+            int d = req.optInt("dpi", dpi);
+            if (w < 320 || w > 4096 || h < 320 || h > 4096 || d < 120 || d > 640) {
+                throw new ProbeException("invalid_args",
+                        "width/height must be 320-4096 and dpi 120-640", "not_sent");
+            }
+            if (w == width && h == height && d == dpi) {
+                JSONObject o = status();
+                o.put("resized", false);
+                return o;
+            }
+            ImageReader newReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2);
+            HandlerThread thread = readerThread;
+            newReader.setOnImageAvailableListener(r -> {
+                Image image;
+                try {
+                    image = r.acquireLatestImage();
+                } catch (Throwable t) {
+                    return;
+                }
+                if (image == null) return;
+                synchronized (frameLock) {
+                    if (latestImage != null) latestImage.close();
+                    latestImage = image;
+                    latestFrameTimestampNs = image.getTimestamp();
+                    frameCount++;
+                }
+            }, thread == null ? null : new Handler(thread.getLooper()));
+            try {
+                virtualDisplay.resize(w, h, d);
+                virtualDisplay.setSurface(newReader.getSurface());
+            } catch (Throwable t) {
+                newReader.close();
+                throw new ProbeException("virtual_resize_failed",
+                        "resize to " + w + "x" + h + " refused: " + t.getMessage(),
+                        "not_sent");
+            }
+            ImageReader old = reader;
+            reader = newReader;
+            width = w;
+            height = h;
+            dpi = d;
+            synchronized (frameLock) {
+                if (latestImage != null) {
+                    latestImage.close();
+                    latestImage = null;
+                }
+                latestFrameTimestampNs = 0;
+            }
+            lastScreenshotHash = null;
+            if (old != null) {
+                try {
+                    old.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            log("display resized id=" + displayId + " " + w + "x" + h + "@" + d);
+            JSONObject o = status();
+            o.put("resized", true);
+            o.put("frame_available", waitForFrame(800));
+            return o;
+        }
+
         private synchronized JSONObject stopDisplay() throws Exception {
             boolean wasRunning = virtualDisplay != null;
             int stoppedId = displayId;
@@ -501,6 +578,7 @@ public final class VirtualDisplayMain {
                 o.put("effective_flags_decoded", decodeDisplayFlags(effective));
                 o.put("display_state", display == null ? -1 : display.getState());
                 o.put("rotation", display == null ? -1 : display.getRotation());
+                o.put("orientation", width > height ? "landscape" : "portrait");
             }
             synchronized (frameLock) {
                 o.put("frame_count", frameCount);

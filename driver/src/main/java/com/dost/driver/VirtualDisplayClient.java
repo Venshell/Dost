@@ -55,6 +55,8 @@ final class VirtualDisplayClient {
     private volatile boolean restartedAfterDeath;
     private volatile String lastStopReason;
     private volatile boolean idleWatcherStarted;
+    private volatile boolean orientationWatcherStarted;
+    private volatile String lastOrientationSwitch;
     private volatile int lastDisplayId = -1;
 
     // Session continuity for the agent across turns: when the display
@@ -102,6 +104,7 @@ final class VirtualDisplayClient {
             spawnLocked(ctx);
         }
         startIdleWatcher();
+        startOrientationWatcher();
         // Ping outside the spawn lock path but still serialized by request().
         // A probe that cannot answer a ping is not kept for the next call.
         try {
@@ -285,6 +288,8 @@ final class VirtualDisplayClient {
             o.put("display_id", -1);
             if (deathNote != null) o.put("death_note", deathNote);
         }
+        o.put("orientation_auto", true);
+        if (lastOrientationSwitch != null) o.put("last_orientation_switch", lastOrientationSwitch);
         if (o.optBoolean("running", false) && displayStartedAtMs > 0) {
             o.put("uptime_ms", System.currentTimeMillis() - displayStartedAtMs);
         }
@@ -326,6 +331,7 @@ final class VirtualDisplayClient {
 
     void noteDisplayStopped() {
         displayWasRunning = false;
+        lastOrientationSwitch = null;
         restartedAfterDeath = false;
         displayStartedAtMs = 0;
         lastShotImageWidth = 0;
@@ -393,6 +399,87 @@ final class VirtualDisplayClient {
                 }
             }
         }, "dost-vd-idle");
+        watcher.setDaemon(true);
+        watcher.start();
+    }
+
+    /**
+     * Orientation adaptation: poll the virtual display's foreground
+     * window shape once a second; when it disagrees with the display
+     * shape for two consecutive polls (debounce against launch
+     * transients) and at least 3s passed since the last switch, resize
+     * the display in place (same display id, tasks keep state). The
+     * preview window follows the new aspect from screenshot meta, and
+     * screenshot coordinate scaling is invalidated so stale points are
+     * refused instead of landing transposed.
+     */
+    private void startOrientationWatcher() {
+        if (orientationWatcherStarted) return;
+        orientationWatcherStarted = true;
+        Thread watcher = new Thread(() -> {
+            Boolean pendingWants = null;
+            int pendingCount = 0;
+            long lastSwitchAt = 0;
+            while (true) {
+                try {
+                    Thread.sleep(1000);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                try {
+                    if (!isAlive() || !displayWasRunning || lastDisplayId < 0) {
+                        pendingWants = null;
+                        pendingCount = 0;
+                        continue;
+                    }
+                    PhoneAccessibilityService svc = PhoneAccessibilityService.instance;
+                    if (svc == null) continue;
+                    String[] pkg = new String[1];
+                    Boolean wants = svc.virtualDisplayWantsLandscape(lastDisplayId, pkg);
+                    if (wants == null) {
+                        pendingWants = null;
+                        pendingCount = 0;
+                        continue;
+                    }
+                    JSONObject st = request("status", new JSONObject(), 5_000);
+                    int w = st.optInt("width", 0);
+                    int h = st.optInt("height", 0);
+                    int d = st.optInt("dpi", 0);
+                    if (w <= 0 || h <= 0 || d <= 0) continue;
+                    boolean landscape = w > h;
+                    if (wants == landscape) {
+                        pendingWants = null;
+                        pendingCount = 0;
+                        continue;
+                    }
+                    if (wants.equals(pendingWants)) pendingCount++;
+                    else {
+                        pendingWants = wants;
+                        pendingCount = 1;
+                    }
+                    if (pendingCount < 2) continue;
+                    if (System.currentTimeMillis() - lastSwitchAt < 3000) continue;
+                    JSONObject params = new JSONObject();
+                    params.put("width", h);
+                    params.put("height", w);
+                    params.put("dpi", d);
+                    JSONObject out = request("resize", params, 10_000);
+                    lastSwitchAt = System.currentTimeMillis();
+                    pendingWants = null;
+                    pendingCount = 0;
+                    lastShotImageWidth = 0;
+                    lastShotImageHeight = 0;
+                    lastOrientationSwitch = (wants ? "landscape" : "portrait")
+                            + " for " + (pkg[0] == null ? "?" : pkg[0])
+                            + " -> " + out.optInt("width", h) + "x" + out.optInt("height", w);
+                    android.util.Log.i("Dost", "vdisplay orientation " + lastOrientationSwitch);
+                } catch (Exception ignored) {
+                    // Next poll retries; a dead probe is surfaced by tools.
+                    pendingWants = null;
+                    pendingCount = 0;
+                }
+            }
+        }, "dost-vd-orient");
         watcher.setDaemon(true);
         watcher.start();
     }

@@ -214,7 +214,7 @@
         "name": "wait_for_node"
       },
       {
-        "description": "System action: back, home, recents, notifications (open the shade) or wake. wake reports honestly whether the screen came on and cannot unlock a locked phone.",
+        "description": "System action: back, home, recents, notifications (open the shade), quick_settings (open the quick-settings panel), dismiss_notifications (close the shade), lock (turn the screen off and lock; Android 9+) or wake. wake reports honestly whether the screen came on and cannot unlock a locked phone.",
         "inputSchema": {
           "properties": {
             "action": {
@@ -223,6 +223,9 @@
                 "home",
                 "recents",
                 "notifications",
+                "quick_settings",
+                "dismiss_notifications",
+                "lock",
                 "wake"
               ],
               "type": "string"
@@ -238,6 +241,66 @@
           "type": "object"
         },
         "name": "mobile_press_button"
+      },
+      {
+        "description": "Two-finger pinch around a centre point (default screen centre): scale > 1 spreads the fingers (zoom in), scale < 1 closes them (zoom out); or give start_distance and end_distance (full finger separation in screen pixels) instead of scale. Reports the effective scale after on-screen clamping. Returns the settled tree like other input tools.",
+        "inputSchema": {
+          "properties": {
+            "duration_ms": {
+              "description": "Gesture duration (default 400, max 3000).",
+              "type": "integer"
+            },
+            "end_distance": {
+              "description": "Final finger separation in pixels.",
+              "type": "integer"
+            },
+            "return_tree": {
+              "description": "Default true: wait for the screen to settle and return the fresh tree. false returns immediately without one.",
+              "type": "boolean"
+            },
+            "scale": {
+              "description": "Zoom factor 0.1-10: >1 zoom in, <1 zoom out.",
+              "type": "number"
+            },
+            "start_distance": {
+              "description": "Initial finger separation in pixels; use with end_distance instead of scale.",
+              "type": "integer"
+            },
+            "x": {
+              "description": "Centre x in screen pixels (default: screen centre).",
+              "type": "integer"
+            },
+            "y": {
+              "description": "Centre y in screen pixels (default: screen centre).",
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "name": "mobile_pinch"
+      },
+      {
+        "description": "Read or write the system clipboard. Sensitive (clipboards hold passwords and codes): it approval-cards under BALANCED and STRICT, and a read-only token cannot call it. action read returns text; an empty clipboard or an Android 10+ background-read refusal returns not_sent / clipboard_unavailable_or_empty (the two cannot be told apart) instead of a fake empty string. action write sets text and reports verified when a read-back confirms it. The approval card never shows clipboard content.",
+        "inputSchema": {
+          "properties": {
+            "action": {
+              "enum": [
+                "read",
+                "write"
+              ],
+              "type": "string"
+            },
+            "text": {
+              "description": "Text to put on the clipboard (write only).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        "name": "dost_clipboard"
       },
       {
         "description": "List installed launchable apps (name and package), optionally filtered by query.",
@@ -410,7 +473,7 @@
         "name": "vdisplay_create"
       },
       {
-        "description": "State of the hidden virtual display (separate from the main screen): running, display_id, size, size_source, flag_tier, display_group_id, has_own_focus, frame_count, last frame age, uptime_ms, last_action, idle_ms and idle_timeout_ms (the session auto-stops after about 30 idle minutes), last_death_note / restarted_after_death / last_stop_reason when they happened, plus probe diagnostics. Never starts anything.",
+        "description": "State of the hidden virtual display (separate from the main screen): running, display_id, size, size_source, flag_tier, display_group_id, has_own_focus, frame_count, last frame age, uptime_ms, last_action, idle_ms and idle_timeout_ms (the session auto-stops after about 30 idle minutes), last_death_note / restarted_after_death / last_stop_reason when they happened, plus probe diagnostics. Never starts anything. The display auto-adapts orientation to the foreground app (in-place resize, same display id; orientation and last_orientation_switch say where it stands), so width/height may swap between calls — re-read them instead of caching.",
         "inputSchema": {
           "properties": {},
           "type": "object"

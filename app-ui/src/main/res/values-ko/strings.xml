@@ -244,4 +244,5 @@
     <string name="ui_shizuku_ungranted">실행 중(uid %1$d), 미승인 — 탭하여 승인</string>
     <string name="ui_shizuku_root">root로 실행 중(uid 0) — 에이전트가 root 권한을 받습니다</string>
     <string name="ui_shizuku_shell">shell로 실행 중(uid %1$d)</string>
+    <string name="ui_update_available">새 버전 있음</string>
 </resources>

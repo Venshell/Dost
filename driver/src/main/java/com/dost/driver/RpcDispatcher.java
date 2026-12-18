@@ -36,13 +36,13 @@ final class RpcDispatcher {
     /** Where the RPC handler puts the calling client's id among an action's parameters. */
     static final String PARAM_CALLER_ID = "_caller_id";
     private static final Set<String> MUTATING = new HashSet<>(Arrays.asList(
-            "click", "type", "scroll", "global_action", "open_app", "open_url", "start_intent", "reply_notification",
-            "shell", "ui_dump", "input_text",
+            "click", "type", "scroll", "pinch", "global_action", "open_app", "open_url", "start_intent", "reply_notification",
+            "shell", "ui_dump", "input_text", "clipboard",
             "virtual_start", "virtual_status", "virtual_open_app", "virtual_screenshot",
             "virtual_click", "virtual_swipe", "virtual_key", "virtual_stop",
             "virtual_tree", "virtual_type", "virtual_wait_for_change", "set_floating_icon"));
     private static final Set<String> OVERLAY_ACTIONS = new HashSet<>(Arrays.asList(
-            "get_tree", "screenshot", "wait", "click", "type", "scroll", "global_action", "open_app", "open_url", "start_intent",
+            "get_tree", "screenshot", "wait", "click", "type", "scroll", "pinch", "global_action", "open_app", "open_url", "start_intent",
             "shell", "ui_dump", "input_text"));
     /**
      * Actions that actually control the main screen (input or navigation).
@@ -51,7 +51,7 @@ final class RpcDispatcher {
      * must neither start nor renew the control indicator.
      */
     private static final Set<String> CONTROL_ACTIONS = new HashSet<>(Arrays.asList(
-            "click", "type", "scroll", "global_action", "open_app", "open_url",
+            "click", "type", "scroll", "pinch", "global_action", "open_app", "open_url",
             "start_intent", "input_text"));
     /** Virtual-display actions that drive that screen; reads/status do not. */
     private static final Set<String> VIRTUAL_CONTROL_ACTIONS = new HashSet<>(Arrays.asList(
@@ -281,6 +281,13 @@ final class RpcDispatcher {
                         + (p.has("until_text") ? " until \"" + shorten(p.optString("until_text")) + "\"" : "");
             case "global_action":
                 return p.optString("action");
+            case "pinch":
+                return "pinch scale=" + p.optDouble("scale", 0);
+            case "clipboard":
+                // Journal keeps shape only, never clipboard content.
+                return "clipboard " + p.optString("action", "read")
+                        + ("write".equals(p.optString("action"))
+                                ? " " + p.optString("text").length() + " chars" : "");
             case "open_app":
                 return p.optString("app");
             case "open_url": {
@@ -443,6 +450,10 @@ final class RpcDispatcher {
             return virtualAction(action, p);
         }
 
+        if ("clipboard".equals(action)) {
+            return clipboard(p);
+        }
+
         if ("set_floating_icon".equals(action)) {
             return setFloatingIcon(p);
         }
@@ -478,11 +489,98 @@ final class RpcDispatcher {
         if ("scroll".equals(action)) {
             return ax.scroll(p, deadline);
         }
+        if ("pinch".equals(action)) {
+            return ax.pinch(p);
+        }
         if ("global_action".equals(action)) {
             return ax.performGlobal(p);
         }
 
         throw BridgeException.notSent("unknown_action", "Unknown action: " + action);
+    }
+
+    /**
+     * dost_clipboard: explicit read/write of the system clipboard.
+     * Policy cards this as SENSITIVE (clipboards hold passwords and
+     * codes); the internal paste-typing path above is untouched.
+     * Android 10+ refuses clipboard reads from background apps that are
+     * neither the focused app nor the default IME: getPrimaryClip then
+     * returns null exactly as for an empty clipboard, so the two cannot
+     * be told apart from here and are reported as one honest error
+     * instead of a fake empty string.
+     */
+    private JSONObject clipboard(JSONObject p) throws Exception {
+        String act = p.optString("action", "read").toLowerCase(java.util.Locale.ROOT);
+        android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) {
+            throw BridgeException.notSent("clipboard_unavailable",
+                    "The phone has no clipboard service.");
+        }
+        if ("write".equals(act)) {
+            if (!p.has("text") || p.isNull("text")) {
+                throw BridgeException.notSent("invalid_args", "text is required for clipboard write.");
+            }
+            String text = p.optString("text");
+            try {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("dost", text));
+            } catch (Exception e) {
+                throw BridgeException.notSent("clipboard_write_refused",
+                        "Clipboard write was refused: " + e.getMessage());
+            }
+            JSONObject out = new JSONObject();
+            out.put("outcome", BridgeException.SENT);
+            out.put("action", "write");
+            out.put("chars", text.length());
+            // Read-back is diagnostic only (background reads may be
+            // refused even when the write landed; see inputText).
+            boolean verified = false;
+            try {
+                android.content.ClipData back = cm.getPrimaryClip();
+                CharSequence bt = back != null && back.getItemCount() > 0
+                        ? back.getItemAt(0).getText() : null;
+                verified = bt != null && text.equals(bt.toString());
+            } catch (Exception ignored) {
+            }
+            out.put("verified", verified);
+            return out;
+        }
+        if (!"read".equals(act)) {
+            throw BridgeException.notSent("invalid_args",
+                    "action must be read or write.");
+        }
+        android.content.ClipData clip;
+        try {
+            clip = cm.getPrimaryClip();
+        } catch (Exception e) {
+            throw BridgeException.notSent("clipboard_unavailable",
+                    "Clipboard read was refused: " + e.getMessage());
+        }
+        if (clip == null || clip.getItemCount() == 0) {
+            throw BridgeException.notSent("clipboard_unavailable_or_empty",
+                    "Clipboard is empty, or Android refused the read because Dost "
+                            + "is in the background (Android 10+ restriction). "
+                            + "Bring Dost or the target app to the foreground and retry.");
+        }
+        CharSequence text = clip.getItemAt(0).coerceToText(ctx);
+        if (text == null) {
+            throw BridgeException.notSent("clipboard_not_text",
+                    "The clipboard holds non-text content ("
+                            + clip.getDescription().getMimeType(0) + ").");
+        }
+        String value = text.toString();
+        // The pairing code must never leave through the clipboard either.
+        String code = Prefs.getPairingCode(ctx);
+        if (code != null && !code.isEmpty() && value.contains(code)) {
+            throw BridgeException.guarded("protected_ui",
+                    "Clipboard holds Dost's pairing code; refusing to return it.");
+        }
+        JSONObject out = new JSONObject();
+        out.put("outcome", BridgeException.SENT);
+        out.put("action", "read");
+        out.put("text", value);
+        out.put("chars", value.length());
+        return out;
     }
 
     /**

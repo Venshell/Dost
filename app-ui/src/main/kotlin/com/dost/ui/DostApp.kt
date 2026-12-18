@@ -123,6 +123,9 @@ data class DostUiState(
     val sensitiveModes: Map<String, String> = emptyMap(),
     val installedApps: List<Pair<String, String>> = emptyList(),
     val versionName: String = "",
+    /** Newer GitHub release tag (e.g. v0.1.0-m3.33), blank when none/unknown. */
+    val updateVersion: String = "",
+    val updateUrl: String = "",
 )
 
 /** All side effects leave app-ui through these callbacks. */
@@ -176,6 +179,8 @@ class DostCallbacks(
     val onTestConnection: () -> String = { "" },
     /** Dual-track rollback: open the legacy driver UI. */
     val onOpenLegacyUi: () -> Unit = {},
+    /** Opens the newer release page (user-triggered download/install). */
+    val onOpenUpdate: (String) -> Unit = {},
     /** In-app pairing dialog decision (no-overlay fallback). */
     val onDecidePairing: (Boolean) -> Unit = {},
 )

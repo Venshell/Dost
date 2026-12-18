@@ -12,6 +12,9 @@ object ToolRegistry {
         ToolSpec("mobile_type", RiskLevel.WRITE, t12),
         ToolSpec("mobile_swipe", RiskLevel.WRITE, t12),
         ToolSpec("mobile_press_button", RiskLevel.WRITE, t12),
+        ToolSpec("mobile_pinch", RiskLevel.WRITE, t12),
+        // Clipboard may hold passwords/codes: SENSITIVE so BALANCED cards too.
+        ToolSpec("dost_clipboard", RiskLevel.SENSITIVE, t12),
         ToolSpec("mobile_open_app", RiskLevel.WRITE, t12),
         ToolSpec("mobile_list_apps", RiskLevel.READ, t12),
         ToolSpec("wait_for_node", RiskLevel.READ, t12),

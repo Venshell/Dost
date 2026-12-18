@@ -1842,6 +1842,49 @@ final class FloatingUi {
             }
         }
 
+        /**
+         * Keep the mini-window's aspect matched to the display's, so a
+         * landscape display (orientation adaptation) shows a wide
+         * window instead of a cropped portrait one. Touch mapping uses
+         * displayW/displayH fractions, so it follows automatically.
+         * Area stays roughly constant; the window is clamped on screen.
+         */
+        private void adaptAspect() {
+            if (lp == null || root == null || displayW <= 0 || displayH <= 0) return;
+            float aspect = (float) displayW / displayH;
+            int targetW, targetH;
+            if (aspect >= 1f) {
+                targetW = dp(320);
+                targetH = Math.round(targetW / aspect);
+            } else {
+                targetW = dp(180);
+                targetH = Math.round(targetW / aspect);
+                if (targetH > dp(440)) {
+                    targetH = dp(440);
+                    targetW = Math.round(targetH * aspect);
+                }
+            }
+            if (Math.abs(targetW - lp.width) < dp(4)
+                    && Math.abs(targetH - lp.height) < dp(4)) return;
+            final int w = targetW;
+            final int h = targetH;
+            ui.post(() -> {
+                if (lp == null || root == null) return;
+                lp.width = w;
+                lp.height = h;
+                android.util.DisplayMetrics dm =
+                        service.getResources().getDisplayMetrics();
+                lp.x = Math.max(0, Math.min(lp.x, dm.widthPixels - lp.width));
+                lp.y = Math.max(0, Math.min(lp.y, dm.heightPixels - lp.height));
+                if (shown) {
+                    try {
+                        wm.updateViewLayout(root, lp);
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        }
+
         void pollIfDue() {
             if (!shown || polling || destroyed) return;
             long now = System.currentTimeMillis();
@@ -1902,6 +1945,7 @@ final class FloatingUi {
                 JSONObject shot = client.request("screenshot", params, 10_000);
                 displayW = shot.optInt("screen_width", displayW);
                 displayH = shot.optInt("screen_height", displayH);
+                adaptAspect();
                 String hash = shot.optString("frame_hash", "");
                 if (!hash.isEmpty() && hash.equals(lastFrameHash)) return;
                 lastFrameHash = hash;

@@ -15,6 +15,8 @@ mobile_click | click | yes | control
 mobile_type | type | yes | control
 mobile_swipe | scroll | yes | control
 mobile_press_button | global_action | yes | control
+mobile_pinch | pinch | yes | control
+dost_clipboard | clipboard | yes | none
 mobile_open_app | open_app | yes | control
 dost_open_url | open_url | yes | control
 dost_reply_notification | reply_notification | yes | none
