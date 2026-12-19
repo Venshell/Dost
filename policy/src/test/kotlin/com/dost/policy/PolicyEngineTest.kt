@@ -66,6 +66,14 @@ class PolicyEngineTest {
     }
     private fun errCode(r: ToolResult?) = (r as? ToolResult.Err)?.error
 
+    // Poll instead of a fixed sleep: on a loaded CI runner the next head may
+    // take longer than any guessed delay to be presented (flaked 2026-12-19).
+    private fun awaitPresented(pres: FakePresenter, count: Int) {
+        val deadline = System.currentTimeMillis() + 3000
+        while (pres.presented.size < count && System.currentTimeMillis() < deadline) Thread.sleep(5)
+        assertEquals(count, pres.presented.size)
+    }
+
     @Test fun passesThrough() {
         val (e, d, _) = engine().first
         assertTrue(e.execute(ToolCall("1", "mobile_snapshot")) is ToolResult.Ok)
@@ -172,13 +180,12 @@ class PolicyEngineTest {
         val a = async { e.execute(ToolCall("1", "mobile_click", goal = "batch")) }
         val b = async { e.execute(ToolCall("2", "mobile_type", goal = "batch")) }
         val c = async { e.execute(ToolCall("3", "mobile_swipe", goal = "other")) }
-        assertEquals(1, pres.presented.size) // only head shown
+        awaitPresented(pres, 1) // only head shown
         pres.decide(false) // reject head -> cascade batch, other survives
         a.first.join(3000); b.first.join(3000)
         assertEquals(DostError.USER_ABORTED, errCode(a.second[0]))
         assertEquals(DostError.USER_ABORTED, errCode(b.second[0]))
-        Thread.sleep(150) // next head presented
-        assertEquals(2, pres.presented.size)
+        awaitPresented(pres, 2) // next head presented
         pres.decide(true); c.first.join(3000); assertTrue(c.second[0] is ToolResult.Ok)
     }
     @Test fun queueCapSixthRejected() {
