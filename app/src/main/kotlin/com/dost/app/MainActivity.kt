@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
     private var installedApps: List<Pair<String, String>> = emptyList()
     private var updateVersion = ""
     private var updateUrl = ""
+    private var appListGeneration by mutableStateOf(0)
 
     private val pickBallImage =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -86,15 +87,17 @@ class MainActivity : ComponentActivity() {
         checkForUpdate()
         refresh()
         setContent {
-            LaunchedEffect(Unit) {
+            LaunchedEffect(appListGeneration) {
                 installedApps = withContext(Dispatchers.IO) {
                     runCatching {
                         DostHost.installedApps(this@MainActivity)
                             .map { row -> (row.getOrNull(0) ?: "") to (row.getOrNull(1) ?: "") }
                             .filter { it.second.isNotBlank() }
-                    }.getOrDefault(emptyList())
-                }
+                    }.getOrNull()
+                } ?: return@LaunchedEffect
                 refresh()
+            }
+            LaunchedEffect(Unit) {
                 while (true) {
                     delay(1000)
                     refresh()
@@ -106,6 +109,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Returning from the installer can change the list without recreating this activity.
+        appListGeneration++
         DostHost.ensureServiceStarted(this)
         refresh()
     }

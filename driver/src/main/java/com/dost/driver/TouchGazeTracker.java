@@ -43,11 +43,11 @@ final class TouchGazeTracker {
     /** Last position actually emitted; 0 = stream never produced data. */
     private volatile long lastEmitAt;
     private volatile Process process;
-    private Thread thread;
-    // Discovered once per process lifetime; the panel does not change.
-    private static String cachedPath;
-    private static int cachedMaxX;
-    private static int cachedMaxY;
+    private volatile Thread thread;
+    // Cache only within this tracker, across reader restarts.
+    private volatile String cachedPath;
+    private int cachedMaxX;
+    private int cachedMaxY;
 
     TouchGazeTracker(Context ctx, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -72,6 +72,7 @@ final class TouchGazeTracker {
     /** Starts the reader if not already running. Safe to call repeatedly. */
     synchronized void start() {
         if (running) return;
+        lastEmitAt = 0;
         running = true;
         thread = new Thread(this::run, "dost-touch-gaze");
         thread.setDaemon(true);
@@ -89,33 +90,35 @@ final class TouchGazeTracker {
     }
 
     private void run() {
+        Process owned = null;
         try {
             if (cachedPath == null && !discover()) return;
-            if (!cachedPath.matches("/dev/input/event[0-9]+")) {
-                cachedPath = null;
-                return;
+            String path = cachedPath;
+            if (thread != Thread.currentThread() || path == null
+                    || !path.matches("/dev/input/event[0-9]+")) return;
+            owned = ShizukuShell.newProcess(new String[] {
+                    "sh", "-c", "exec /system/bin/getevent -lt " + path}, null);
+            synchronized (this) {
+                if (thread != Thread.currentThread()) return;
+                process = owned;
             }
-            Process p = ShizukuShell.newProcess(new String[] {
-                    "sh", "-c", "exec /system/bin/getevent -lt " + cachedPath}, null);
-            drainStderr(p);
-            process = p;
-            if (!running) {
-                p.destroy();
-                return;
-            }
-            Log.i(TAG, "touch gaze stream started on " + cachedPath);
-            readLoop(p);
+            drainStderr(owned);
+            Log.i(TAG, "touch gaze stream started on " + path);
+            readLoop(owned);
         } catch (Throwable t) {
             Log.w(TAG, "touch gaze stream failed: " + t.getMessage());
         } finally {
-            if (lastEmitAt == 0) cachedPath = null; // wrong node? rediscover
-            Process p = process;
-            process = null;
-            if (p != null) p.destroy();
-            running = false;
+            synchronized (this) {
+                if (thread == Thread.currentThread()) {
+                    if (lastEmitAt == 0) cachedPath = null;
+                    process = null;
+                    thread = null;
+                    running = false;
+                }
+            }
+            if (owned != null) owned.destroy();
         }
     }
-
     /** getevent errors go to stderr; an undrained pipe can also block it. */
     private void drainStderr(Process p) {
         Thread t = new Thread(() -> {
@@ -204,9 +207,12 @@ final class TouchGazeTracker {
                 Log.w(TAG, "touch gaze: no touchscreen evdev node found");
                 return false;
             }
-            cachedPath = bestPath;
-            cachedMaxX = bestMaxX;
-            cachedMaxY = bestMaxY;
+            synchronized (this) {
+                if (thread != Thread.currentThread()) return false;
+                cachedMaxX = bestMaxX;
+                cachedMaxY = bestMaxY;
+                cachedPath = bestPath;
+            }
             Log.i(TAG, "touch gaze node " + bestPath + " max " + bestMaxX + "x" + bestMaxY);
             return true;
         } catch (Throwable t) {
@@ -245,7 +251,8 @@ final class TouchGazeTracker {
         boolean dirty = false;
         long lastEmitAt = 0;
         String line;
-        while (running && (line = in.readLine()) != null) {
+        while (thread == Thread.currentThread() && (line = in.readLine()) != null) {
+                if (thread != Thread.currentThread()) return;
             // "[ 1234.567890] /dev/input/event2: EV_ABS ABS_MT_POSITION_X 000002bc"
             int sp = line.lastIndexOf(' ');
             if (sp < 0) continue;

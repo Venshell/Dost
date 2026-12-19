@@ -199,8 +199,14 @@ public class BridgeService extends Service {
         GuardWiring.get(this, rpc);
         supervisor.registerNetworkCallback();
         registerPowerReceivers();
-        startLocalRpcServer();
-        supervisor.startTsFunnelSupervisor();
+        // Finish recovery before accepting new sessions. A stale probe can
+        // block on I/O, so never do this on the service main thread.
+        rpcPool.execute(() -> {
+            if (VirtualDisplayClient.get().isAlive()) startupSelfClean();
+            if (!running) return;
+            startLocalRpcServer();
+            supervisor.startTsFunnelSupervisor();
+        });
         // Periodically sync Tailscale health & battery/data restrictions in the
         // background so alerts surface even when the user hasn't opened the app.
         monitorScheduler.scheduleWithFixedDelay(() -> {
@@ -213,7 +219,6 @@ public class BridgeService extends Service {
         monitorScheduler.scheduleWithFixedDelay(this::healthTick, 5, 5, TimeUnit.SECONDS);
         syncWakeLock();
         KeepAlive.applyTierPolicy(this);
-        startupSelfClean();
         refreshAlertNotification(this);
     }
 
@@ -354,7 +359,7 @@ public class BridgeService extends Service {
         try {
             JSONObject out = rpc.dispatch("virtual_status", new JSONObject(),
                     SystemClock.uptimeMillis() + 5_000, "", 0L);
-            if (out.optBoolean("running", false) || out.has("display_id")) {
+            if (running && (out.optBoolean("running", false) || out.optInt("display_id", -1) >= 0)) {
                 Log.i(TAG, "startup self-clean: stopping residual virtual display");
                 rpc.dispatch("virtual_stop", new JSONObject(),
                         SystemClock.uptimeMillis() + 5_000, "", 0L);

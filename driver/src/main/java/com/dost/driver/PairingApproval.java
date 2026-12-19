@@ -8,8 +8,6 @@ import android.content.Intent;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.Log;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -27,24 +25,7 @@ final class PairingApproval {
     private static final int NOTIFICATION_ID = 4711;
     private static final long IN_APP_WAIT_MS = 120_000L;
 
-    /** In-app pending request, read by DostHost.snapshot for the dialog. */
-    static final class Pending {
-        final String clientName;
-        final CountDownLatch latch = new CountDownLatch(1);
-        volatile boolean approved;
-
-        Pending(String clientName) {
-            this.clientName = clientName;
-        }
-    }
-
-    private static final AtomicReference<Pending> pending = new AtomicReference<>();
-    /** Floating-card request currently up (single-flight, audit S-M1). */
-    private static final AtomicReference<ApprovalGate.Request> floating =
-            new AtomicReference<>();
-    private static final java.util.concurrent.atomic.AtomicBoolean inFlight =
-            new java.util.concurrent.atomic.AtomicBoolean();
-
+    private static final AtomicReference<PairingDecision> inFlight = new AtomicReference<>();
     static final int OUTCOME_APPROVED = 1;
     static final int OUTCOME_DENIED = 2;
     static final int OUTCOME_BUSY = 3;
@@ -52,36 +33,24 @@ final class PairingApproval {
 
     /** True while any pairing card waits: policy freezes model input. */
     static boolean isPending() {
-        return inFlight.get();
+        return inFlight.get() != null;
     }
 
-    /** Emergency stop: deny and dismiss any waiting pairing card. */
     static void cancelPending() {
-        Pending p = pending.get();
-        if (p != null) {
-            p.approved = false;
-            p.latch.countDown();
-        }
-        ApprovalGate.Request req = floating.get();
-        if (req != null && req.dismissUi != null) {
-            try { req.dismissUi.run(); } catch (Throwable ignored) {}
-        }
+        PairingDecision decision = inFlight.get();
+        if (decision != null) decision.finish(false);
     }
 
     private PairingApproval() {}
 
     static String pendingClientName() {
-        Pending p = pending.get();
-        return p == null ? "" : p.clientName;
+        PairingDecision decision = inFlight.get();
+        return decision == null ? "" : decision.dialogName;
     }
 
-    /** In-app dialog decision. Returns false when nothing is waiting. */
     static boolean decide(boolean approved) {
-        Pending p = pending.get();
-        if (p == null) return false;
-        p.approved = approved;
-        p.latch.countDown();
-        return true;
+        PairingDecision decision = inFlight.get();
+        return decision != null && !decision.dialogName.isEmpty() && decision.finish(approved);
     }
 
     /**
@@ -95,7 +64,8 @@ final class PairingApproval {
     static int requestOutcome(Context ctx, String clientName) {
         // One pairing decision at a time, floating or in-app: concurrent
         // /pair requests used to stack cards and both mint tokens.
-        if (!inFlight.compareAndSet(false, true)) return OUTCOME_BUSY;
+        PairingDecision decision = new PairingDecision();
+        if (!inFlight.compareAndSet(null, decision)) return OUTCOME_BUSY;
         try {
             String name = clientName == null || clientName.isBlank()
                     ? "Agent" : clientName.trim();
@@ -104,18 +74,17 @@ final class PairingApproval {
                     && (Settings.canDrawOverlays(ctx)
                             || PhoneAccessibilityService.instance != null);
             if (canOverlay) {
-                return requestFloating(ui, name)
+                return requestFloating(ui, name, decision)
                         ? OUTCOME_APPROVED : OUTCOME_DENIED;
             }
-            return requestInApp(ctx, name)
+            return requestInApp(ctx, name, decision)
                     ? OUTCOME_APPROVED : OUTCOME_DENIED;
         } finally {
-            inFlight.set(false);
-            floating.set(null);
+            inFlight.compareAndSet(decision, null);
         }
     }
 
-    private static boolean requestFloating(FloatingUi ui, String name) {
+    private static boolean requestFloating(FloatingUi ui, String name, PairingDecision decision) {
         ApprovalGate.Request req = new ApprovalGate.Request(
                 "允许 " + name + " 连接？",
                 name + " 请求配对这台手机。批准后它拿到连接令牌，可通过 Dost 操作手机。",
@@ -123,50 +92,35 @@ final class PairingApproval {
                 "配对请求",
                 ApprovalGate.Risk.HIGH);
         req.toolName = "pairing";
-        floating.set(req);
-        CountDownLatch latch = new CountDownLatch(1);
-        AtomicReference<String> outcome = new AtomicReference<>("unavailable");
+        decision.arm(ApprovalGate.CLICK_WINDOW_MS);
+        req.onTouch = () -> decision.arm(60_000L);
         try {
-            ui.showApprovalCard(req, result -> {
-                outcome.set(result);
-                latch.countDown();
-            });
+            ui.showApprovalCard(req, result -> decision.finish("approved".equals(result)));
+            return decision.await();
         } catch (Throwable t) {
             Log.e(TAG, "pairing card failed to show", t);
             return false;
+        } finally {
+            req.cancelled = true;
+            Runnable dismiss = req.dismissUi;
+            if (dismiss != null) {
+                try { dismiss.run(); } catch (Throwable ignored) {}
+            }
         }
-        try {
-            // The card carries its own untouched/touched clocks and always
-            // answers; this bound only guards a wedged UI.
-            if (!latch.await(10, TimeUnit.MINUTES)) return false;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
-        return "approved".equals(outcome.get());
     }
 
-    private static boolean requestInApp(Context ctx, String name) {
-        Pending mine = new Pending(name);
-        if (!pending.compareAndSet(null, mine)) {
-            // One pairing decision at a time.
-            return false;
-        }
-        notifyPending(ctx, name);
+    private static boolean requestInApp(Context ctx, String name, PairingDecision decision) {
+        decision.arm(IN_APP_WAIT_MS);
+        decision.dialogName = name;
         try {
-            if (!mine.latch.await(IN_APP_WAIT_MS, TimeUnit.MILLISECONDS)) return false;
-            return mine.approved;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
+            notifyPending(ctx, name);
+            return decision.await();
         } finally {
-            pending.compareAndSet(mine, null);
             NotificationManager nm =
                     (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(NOTIFICATION_ID);
         }
     }
-
     private static void notifyPending(Context ctx, String name) {
         try {
             NotificationManager nm =

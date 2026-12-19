@@ -26,6 +26,25 @@ public class BallIconStoreTest {
     }
 
     @Test
+    public void replacementPreservesOldSlotUntilCommit() throws Exception {
+        File dir = tmp.getRoot();
+        File original = write("idle.png");
+        File blocked = tmp.newFolder("idle.gif");
+        try {
+            BallIconStore.replaceIcon(dir, "idle", "gif", new byte[] {4});
+            org.junit.Assert.fail("cannot replace a directory");
+        } catch (java.io.IOException expected) {
+            assertEquals(3, original.length());
+            assertEquals(2, dir.list().length);
+        }
+        assertTrue(blocked.delete());
+        BallIconStore.replaceIcon(dir, "idle", "gif", new byte[] {4});
+        assertTrue(!original.exists());
+        BallIconStore.replaceIcon(dir, "idle", "gif", new byte[] {5, 6});
+        assertEquals(2, BallIconStore.agentFile(dir, "idle").length());
+    }
+
+    @Test
     public void customWinsOverAgentWhenActive() throws Exception {
         write("manual.png");
         write("default.png");

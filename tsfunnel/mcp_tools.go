@@ -382,10 +382,11 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "dost_set_floating_icon",
-		"description": "Set the floating-ball icon shown on the phone while you drive it, from your own avatar art. image_base64 is a PNG/JPEG/WebP (animated WebP ok) or GIF image, up to 2 MiB, applied immediately and kept in app-private storage. state picks which ball state it covers: default (fallback slot) or any canonical ball state — Lifecycle (sleeping, waking, idle, listening, thinking, searching, working), Reactions (excited, surprised, suspicious, angry, drowsy, happy, curious, confused, bored, proud, shy, sad, laughing, scared, playful, celebrate), Agent morphs (orbit, radar, progress), Product lifecycle (spawning, humming, loading, dictating, writing, sending, receiving, uploading, notifying, alerting, dragging, bouncing, powering-down); upload several states to animate the ball through your session. The user can override or clear it in Dost Settings.",
+		"description": "Store a floating-ball icon (PNG, JPEG, WebP or GIF, up to 2 MiB) on the phone. The ball automatically selects idle, working, surprised, sleeping or powering-down. Use default for fallback art. Other canonical slots can be stored but are not automatically displayed. A manual selection in Dost Settings takes priority.",
 		"inputSchema": schema([]string{"image_base64"}, map[string]any{
 			"image_base64": prop("string", "Base64-encoded image bytes (PNG/JPEG/WebP/GIF, max 2 MiB)."),
-			"state":        enumProp("Which ball state this art covers (default: default).", "default", "sleeping", "waking", "idle", "listening", "thinking", "searching", "working", "excited", "surprised", "suspicious", "angry", "drowsy", "happy", "curious", "confused", "bored", "proud", "shy", "sad", "laughing", "scared", "playful", "celebrate", "orbit", "radar", "progress", "spawning", "humming", "loading", "dictating", "writing", "sending", "receiving", "uploading", "notifying", "alerting", "dragging", "bouncing", "powering-down"),
+			"preview":      prop("boolean", "Preview this slot for 15 seconds while idle or working. The next upload ends the preview. Default false."),
+			"state":        enumProp("Storage slot (default: default). Automatic states: idle, working, surprised, sleeping, powering-down.", "default", "sleeping", "waking", "idle", "listening", "thinking", "searching", "working", "excited", "surprised", "suspicious", "angry", "drowsy", "happy", "curious", "confused", "bored", "proud", "shy", "sad", "laughing", "scared", "playful", "celebrate", "orbit", "radar", "progress", "spawning", "humming", "loading", "dictating", "writing", "sending", "receiving", "uploading", "notifying", "alerting", "dragging", "bouncing", "powering-down"),
 		}),
 	},
 	{

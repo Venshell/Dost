@@ -16,9 +16,9 @@ const (
 	// maxTokenBody and maxAuthorizeBody are far above any real OAuth request.
 	maxTokenBody     = 64 << 10
 	maxAuthorizeBody = 64 << 10
-	// maxMCPBody bounds one JSON-RPC request or batch. The largest real
-	// payload is the text of mobile_type.
-	maxMCPBody = 1 << 20
+	// Only a standalone icon upload gets extra space for Base64 and JSON.
+	maxMCPBody  = 1 << 20
+	maxIconBody = 3 << 20
 	// publicBodyTimeout is how long a request body may take to arrive.
 	publicBodyTimeout = 30 * time.Second
 	// publicHeaderTimeout is how long the request line and headers may take.

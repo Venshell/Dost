@@ -4,6 +4,9 @@ import com.dost.contract.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 class PolicyEngineTest {
@@ -72,6 +75,33 @@ class PolicyEngineTest {
         val deadline = System.currentTimeMillis() + 3000
         while (pres.presented.size < count && System.currentTimeMillis() < deadline) Thread.sleep(5)
         assertEquals(count, pres.presented.size)
+    }
+
+    @Test fun concurrentReadDoesNotEndActiveWrite() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val fake = FakeDriver()
+        val driver = object : Driver by fake {
+            override fun execute(call: ToolCall): ToolResult {
+                if (call.tool == "mobile_click") {
+                    entered.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                }
+                return fake.execute(call)
+            }
+        }
+        val engine = PolicyEngine(driver)
+        val write = FutureTask { engine.execute(ToolCall("write", "mobile_click")) }
+        thread { write.run() }
+        try {
+            assertTrue(entered.await(2, TimeUnit.SECONDS))
+            assertTrue(engine.execute(ToolCall("read", "mobile_snapshot")) is ToolResult.Ok)
+            assertEquals(GuardState.ACTIVE_EXECUTION, engine.guardState())
+        } finally {
+            release.countDown()
+        }
+        assertTrue(write.get(2, TimeUnit.SECONDS) is ToolResult.Ok)
+        assertEquals(GuardState.IDLE, engine.guardState())
     }
 
     @Test fun passesThrough() {

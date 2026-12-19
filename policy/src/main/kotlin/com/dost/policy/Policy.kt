@@ -661,11 +661,14 @@ class PolicyEngine(
                 "ok" to (result is ToolResult.Ok), "took_ms" to (clock.nowMs() - started)))
             return withSignals(result)
         } finally {
-            lock.withLock {
-                if (state == GuardState.ACTIVE_EXECUTION)
-                    state = if (queue.isNotEmpty()) GuardState.AWAITING_APPROVAL else GuardState.IDLE
+            if (isWrite) {
+                // Reads may complete concurrently and never own ACTIVE_EXECUTION.
+                lock.withLock {
+                    if (state == GuardState.ACTIVE_EXECUTION)
+                        state = if (queue.isNotEmpty()) GuardState.AWAITING_APPROVAL else GuardState.IDLE
+                }
+                execLock.unlock()
             }
-            if (isWrite) execLock.unlock()
         }
     }
 }

@@ -25,6 +25,7 @@ func contractRows(t *testing.T, name string, fields int) [][]string {
 	}
 	var rows [][]string
 	for i, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSuffix(line, "\r")
 		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -170,6 +171,7 @@ func checkRecorded(t *testing.T, name string, got any) {
 	if err != nil {
 		t.Fatalf("nothing is recorded for %s: %v", name, err)
 	}
+	want = bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n"))
 	if !bytes.Equal(want, buf.Bytes()) {
 		wantLines := strings.Split(string(want), "\n")
 		gotLines := strings.Split(buf.String(), "\n")

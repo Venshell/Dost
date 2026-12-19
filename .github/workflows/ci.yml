@@ -9,8 +9,17 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - name: Layer dependency check (protocol/policy must not reach driver)
         run: |
-          ! grep -rn "com.dost.driver" protocol/src policy/src core-contract/src
-          ! grep -rn "project(\":driver\")" protocol/build.gradle.kts policy/build.gradle.kts core-contract/build.gradle.kts
+          assert_absent() {
+            if grep -rnF "$@"; then
+              echo "::error::Unexpected dependency on driver"
+              exit 1
+            else
+              # Only grep status 1 means no match. Propagate search errors.
+              test "$?" -eq 1 || exit 1
+            fi
+          }
+          assert_absent 'com.dost.driver' protocol/src policy/src core-contract/src
+          assert_absent 'project(":driver")' protocol/build.gradle.kts policy/build.gradle.kts core-contract/build.gradle.kts
       - uses: actions/setup-go@v5
         with:
           go-version-file: tsfunnel/go.mod
@@ -30,7 +39,7 @@ jobs:
           go build -trimpath -ldflags="-s -w" -o libtsfunnel.so .
           mkdir -p ../driver/src/main/jniLibs/arm64-v8a
           cp libtsfunnel.so ../driver/src/main/jniLibs/arm64-v8a/
-      - name: Guard + protocol tests
-        run: ./gradlew :policy:test :protocol:test
+      - name: JVM and Android unit tests
+        run: ./gradlew :core-contract:test :policy:test :protocol:test :driver:testDebugUnitTest :app-ui:testDebugUnitTest
       - name: Assemble debug
         run: ./gradlew :app:assembleDebug

@@ -3,8 +3,9 @@
 # input:  yes if the tool changes something on the phone. The app takes one
 #         input at a time and keeps the last five in its journal; a token with
 #         read-only scope cannot call one.
-# screen: none, read or control. Anything but none takes the screen lease in
-#         tsfunnel and shows the control indicator on the phone.
+# screen: none, read or control. Read and control take the tsfunnel screen
+#         lease. Android tracks the control indicator separately in
+#         Policy.kt (CONTROL_TOOLS). Reads do not light the marquee.
 dost_get_device_state | status | no | none
 mobile_snapshot | get_tree | no | read
 mobile_screenshot | screenshot | no | read
