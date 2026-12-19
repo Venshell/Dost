@@ -57,8 +57,8 @@ final class LocalLink {
     static final String HELLO_PATH = "/link/hello";
     /** How far a request's timestamp may be from this side's clock. */
     static final long CLOCK_WINDOW_MS = 5 * 60 * 1000L;
-    /** Requests are small JSON documents in both directions. */
-    static final int MAX_REQUEST_BYTES = 1 << 20;
+    /** A 2 MiB icon expands to about 2.67 MiB of base64 plus the JSON envelope. */
+    static final int MAX_REQUEST_BYTES = 3 << 20;
     /** Answers can carry a screenshot. */
     static final int MAX_ANSWER_BYTES = 32 << 20;
     static final int MAX_SEEN = 1 << 16;

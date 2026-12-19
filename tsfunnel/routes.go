@@ -274,7 +274,15 @@ func (a *App) serveMCPStream(w http.ResponseWriter, r *http.Request) {
 
 // serveMCPPost answers one JSON-RPC message or a batch of them.
 func (a *App) serveMCPPost(w http.ResponseWriter, r *http.Request, caller rpcCaller) {
-	raw, err := readBody(w, r, maxMCPBody, a.bodyTimeout)
+	raw, err := readBody(w, r, maxIconBody, a.bodyTimeout)
+	var single map[string]any
+	if err == nil && len(raw) > maxMCPBody {
+		// The method and arguments can appear in any order. Use the same
+		// decoded object for the limit check and dispatch.
+		if json.Unmarshal(raw, &single) != nil || !fitsIconRequest(single, len(raw)) {
+			err = errBodyTooLarge
+		}
+	}
 	if err != nil {
 		code := -32700
 		if errors.Is(err, errBodyTooLarge) || errors.Is(err, errBodyTimeout) {
@@ -305,10 +313,11 @@ func (a *App) serveMCPPost(w http.ResponseWriter, r *http.Request, caller rpcCal
 		}
 		return
 	}
-	var single map[string]any
-	if err := json.Unmarshal(trimmed, &single); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": err.Error()}})
-		return
+	if single == nil {
+		if err := json.Unmarshal(trimmed, &single); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": err.Error()}})
+			return
+		}
 	}
 	resp := a.handleRPC(ctx, single)
 	if resp == nil {
@@ -317,4 +326,12 @@ func (a *App) serveMCPPost(w http.ResponseWriter, r *http.Request, caller rpcCal
 	} else {
 		writeJSON(w, http.StatusOK, resp)
 	}
+}
+
+func fitsIconRequest(msg map[string]any, size int) bool {
+	params, _ := msg["params"].(map[string]any)
+	args, _ := params["arguments"].(map[string]any)
+	image, _ := args["image_base64"].(string)
+	return msg["method"] == "tools/call" && params["name"] == "dost_set_floating_icon" &&
+		size-len(image) <= maxMCPBody && size <= maxIconBody
 }

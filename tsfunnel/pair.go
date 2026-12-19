@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // fetchPairVerdict forwards the link token to the phone, which validates
@@ -58,9 +60,12 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	name := strings.ToValidUTF8(strings.TrimSpace(r.URL.Query().Get("name")), "")
 	if len(name) > 64 {
 		name = name[:64]
+		for !utf8.ValidString(name) {
+			name = name[:len(name)-1]
+		}
 	}
 	if name == "" {
 		name = "Agent"
@@ -92,6 +97,10 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 	now := a.now()
 	clientID := "pair_" + randomB64(12)
 	a.mu.Lock()
+	// Issuing tokens also purges expired records. Roll back both maps together.
+	before := a.state
+	a.state.Clients = maps.Clone(before.Clients)
+	a.state.Tokens = maps.Clone(before.Tokens)
 	a.state.Clients[clientID] = OAuthClient{
 		ClientID:                clientID,
 		ClientName:              name,
@@ -102,6 +111,9 @@ func (a *App) handlePair(w http.ResponseWriter, r *http.Request) {
 	}
 	access, refresh := a.issueTokensLocked(clientID, scopeFull, now)
 	saveErr := a.saveStateLocked()
+	if saveErr != nil {
+		a.state = before
+	}
 	a.mu.Unlock()
 	if saveErr != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{

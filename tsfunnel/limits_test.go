@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -11,6 +13,74 @@ import (
 	"testing"
 	"time"
 )
+
+func TestLargeIconBodyLimit(t *testing.T) {
+	app, _, srv := newTestApp(t)
+	// Simulate Android's 3 MiB RPC reader. Go's own incoming control
+	// requests (localLink.accept) have a different 1 MiB limit.
+	phone := newLocalLink("secret")
+	bridge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == linkHelloPath {
+			phone.accept(w, r)
+			return
+		}
+		id := r.Header.Get("X-Link-Id")
+		aad := linkReqAAD(phone.instance, id, r.Header.Get("X-Link-Ts"), r.Header.Get("X-Link-Method"), r.URL.RequestURI())
+		sealed, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		raw, err := phone.open(aad, sealed)
+		var rpc bridgeRequest
+		if err != nil || len(raw) > 3<<20 || json.Unmarshal(raw, &rpc) != nil || rpc.Action != toolActions["dost_set_floating_icon"].action {
+			t.Error("invalid icon RPC")
+			return
+		}
+		image, _ := rpc.Params["image_base64"].(string)
+		pixels, err := base64.StdEncoding.DecodeString(image)
+		if err != nil || len(pixels) != 768<<10 && len(pixels) != 2<<20 {
+			t.Errorf("unexpected image length %d", len(pixels))
+		}
+		(&linkRequest{link: phone, id: id}).reply(w, 200, []byte(`{"ok":true,"result":{"status":"icon_received"}}`))
+	}))
+	defer bridge.Close()
+	app.localRPCURL = bridge.URL + "/rpc"
+	access, _ := issueToken(t, srv, registerClient(t, srv, testRedirect))
+	for _, tc := range []struct {
+		name  string
+		size  int
+		batch bool
+		want  int
+	}{
+		{"dost_set_floating_icon", 768 << 10, false, 200},
+		{"dost_set_floating_icon", 2 << 20, false, 200},
+		{"dost_set_floating_icon", 3 << 20, false, 413},
+		{"dost_set_floating_icon", 768 << 10, true, 413},
+		{"mobile_type", 768 << 10, false, 413},
+	} {
+		image := base64.StdEncoding.EncodeToString(make([]byte, tc.size))
+		body := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":%q,"arguments":{"image_base64":%q}}}`, tc.name, image)
+		if tc.batch {
+			body = "[" + body + "]"
+		}
+		req, _ := http.NewRequest("POST", srv.URL+"/mcp", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+access)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if tc.want == 200 && !strings.Contains(string(result), "icon_received") {
+			t.Errorf("icon not delivered: %.200s", result)
+		}
+		if resp.StatusCode != tc.want {
+			t.Errorf("tool=%s size=%d batch=%v: status %d, want %d", tc.name, tc.size, tc.batch, resp.StatusCode, tc.want)
+		}
+	}
+}
 
 func TestOversizedBodiesAreRefused(t *testing.T) {
 	_, _, srv := newTestApp(t)

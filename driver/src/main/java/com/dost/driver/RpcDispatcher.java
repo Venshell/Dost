@@ -670,7 +670,7 @@ final class RpcDispatcher {
                     "Icon must be 1 byte to 2 MiB; got " + bytes.length + " bytes.");
         }
         String ext = BallIconStore.sniffExtension(bytes);
-        if (ext == null) {
+        if (ext == null || !BallIconStore.boundsSane(bytes)) {
             throw BridgeException.notSent("icon_bad_format",
                     "Only PNG, JPEG, WebP (incl. animated) and GIF images are accepted.");
         }
@@ -678,14 +678,12 @@ final class RpcDispatcher {
         if (!dir.isDirectory() && !dir.mkdirs()) {
             throw BridgeException.failed("icon_store_failed", "Could not create icon storage.");
         }
-        for (String old : BallIconStore.EXTENSIONS) {
-            java.io.File f = new java.io.File(dir, state + "." + old);
-            if (f.isFile() && !old.equals(ext)) f.delete();
+        try {
+            BallIconStore.replaceIcon(dir, state, ext, bytes);
+        } catch (java.io.IOException e) {
+            throw BridgeException.failed("icon_store_failed", "Could not save icon.");
         }
-        java.io.File out = new java.io.File(dir, state + "." + ext);
-        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
-            fos.write(bytes);
-        }
+        IconPreview.onUpload(state, p.optBoolean("preview", false));
         PhoneAccessibilityService.reloadFloatingIcon();
         JSONObject result = new JSONObject();
         result.put("outcome", BridgeException.SENT);

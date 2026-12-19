@@ -38,6 +38,8 @@ final class VirtualDisplayClient {
     }
 
     private final Object requestLock = new Object();
+    // Reader death must wake an RPC even while it holds requestLock.
+    private final Object lifecycle = new Object();
     private final AtomicLong nextId = new AtomicLong(1);
     private final Map<Long, CompletableFuture<JSONObject>> pending = new ConcurrentHashMap<>();
     private final ArrayDeque<String> stderrTail = new ArrayDeque<>();
@@ -99,18 +101,19 @@ final class VirtualDisplayClient {
         synchronized (requestLock) {
             if (isAlive()) return;
             if (displayWasRunning && lastDeathNote != null) restartedAfterDeath = true;
-            spawnLocked(ctx);
-        }
-        startIdleWatcher();
-        // Ping outside the spawn lock path but still serialized by request().
-        // A probe that cannot answer a ping is not kept for the next call.
-        try {
-            request("ping", new JSONObject(), 10_000);
-        } catch (Exception e) {
-            Process spawned = process;
-            if (spawned != null) spawned.destroy();
-            markDead(spawned, "probe did not answer ping: " + rootMessage(e));
-            throw e;
+            Process spawned;
+            synchronized (lifecycle) {
+                spawnLocked(ctx);
+                spawned = process;
+            }
+            try {
+                request("ping", new JSONObject(), 10_000);
+                startIdleWatcher();
+            } catch (Exception e) {
+                markDead(spawned, "probe did not answer ping: " + rootMessage(e));
+                spawned.destroy();
+                throw e;
+            }
         }
     }
 
@@ -143,6 +146,7 @@ final class VirtualDisplayClient {
     }
 
     private void readLoop(Process spawned) {
+        String reason = "probe process exited";
         try (BufferedReader in = new BufferedReader(new InputStreamReader(
                 spawned.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
@@ -160,9 +164,9 @@ final class VirtualDisplayClient {
                 if (future != null) future.complete(response);
             }
         } catch (Exception e) {
-            deathNote = "probe stdout closed: " + e;
+            reason = "probe stdout closed: " + e;
         } finally {
-            markDead(spawned, deathNote == null ? "probe process exited" : deathNote);
+            markDead(spawned, reason);
         }
     }
 
@@ -187,7 +191,13 @@ final class VirtualDisplayClient {
     // No requestLock here: a request holding it may be waiting on a future
     // that only this death notice can complete.
     private void markDead(Process spawned, String note) {
-        if (spawned != null && process != spawned) return;
+        synchronized (lifecycle) {
+            if (spawned == null || process != spawned) return;
+            clearProbeLocked(note);
+        }
+    }
+
+    private void clearProbeLocked(String note) {
         alive = false;
         deathNote = note;
         if (note != null && lastStopReason == null) {
@@ -222,14 +232,24 @@ final class VirtualDisplayClient {
             request.put("id", id);
             request.put("cmd", cmd);
             CompletableFuture<JSONObject> future = new CompletableFuture<>();
-            pending.put(id, future);
+            Process owner;
+            BufferedWriter writer;
+            synchronized (lifecycle) {
+                owner = process;
+                writer = stdin;
+                if (owner == null || writer == null) {
+                    throw BridgeException.notSent("virtual_probe_dead", "Probe exited before send.");
+                }
+                pending.put(id, future);
+            }
             try {
-                stdin.write(request.toString());
-                stdin.write('\n');
-                stdin.flush();
+                writer.write(request.toString());
+                writer.write('\n');
+                writer.flush();
             } catch (Exception e) {
                 pending.remove(id);
-                markDead(process, "writing to the probe failed: " + e);
+                markDead(owner, "writing to the probe failed: " + e);
+                owner.destroy();
                 throw BridgeException.unknown("virtual_probe_dead",
                         "Writing to the virtual display probe failed: " + e);
             }
@@ -242,6 +262,8 @@ final class VirtualDisplayClient {
                         "The virtual display probe did not answer " + cmd + " within "
                                 + timeoutMs + "ms; it may still be running.");
             } catch (Exception e) {
+                pending.remove(id);
+                if (e instanceof InterruptedException) Thread.currentThread().interrupt();
                 throw BridgeException.unknown("virtual_probe_dead",
                         "The virtual display probe died during " + cmd + ": "
                                 + rootMessage(e));
@@ -386,8 +408,12 @@ final class VirtualDisplayClient {
                 if (!isAlive() || !displayWasRunning || lastActionAtMs == 0) continue;
                 if (System.currentTimeMillis() - lastActionAtMs < IDLE_TIMEOUT_MS) continue;
                 try {
-                    stop("idle_timeout");
-                    noteDisplayStopped();
+                    synchronized (requestLock) {
+                        if (!isAlive() || !displayWasRunning
+                                || System.currentTimeMillis() - lastActionAtMs < IDLE_TIMEOUT_MS) continue;
+                        stop("idle_timeout");
+                        noteDisplayStopped();
+                    }
                 } catch (Exception ignored) {
                     // The next virtual tool will surface a dead probe.
                 }
@@ -402,6 +428,12 @@ final class VirtualDisplayClient {
     }
 
     JSONObject stop(String reason) throws Exception {
+        synchronized (requestLock) {
+            return stopLocked(reason);
+        }
+    }
+
+    private JSONObject stopLocked(String reason) throws Exception {
         lastStopReason = reason;
         JSONObject o = new JSONObject();
         if (!isAlive()) {
@@ -427,6 +459,7 @@ final class VirtualDisplayClient {
             // The process may already be gone; destroy below settles it.
         }
         if (spawned != null) {
+            markDead(spawned, "probe stopped: " + reason);
             spawned.destroy();
         }
         o.put("process_alive", false);

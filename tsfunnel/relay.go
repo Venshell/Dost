@@ -94,10 +94,19 @@ func baseURLFor(r *http.Request) string {
 	return ""
 }
 
+func relayRetryDelay(previous, connected time.Duration) time.Duration {
+	// A full heartbeat interval distinguishes a stable link from a flapping one.
+	if previous == 0 || connected >= 30*time.Second {
+		return 2 * time.Second
+	}
+	return min(previous*2, 60*time.Second)
+}
+
 func (a *App) runRelay(ctx context.Context, cfg relayConfig) {
-	backoff := 2 * time.Second
+	var backoff time.Duration
 	for {
-		err := a.relaySession(ctx, cfg)
+		connected, err := a.relaySession(ctx, cfg)
+		backoff = relayRetryDelay(backoff, connected)
 		if ctx.Err() != nil {
 			return
 		}
@@ -109,13 +118,10 @@ func (a *App) runRelay(ctx context.Context, cfg relayConfig) {
 			return
 		case <-time.After(backoff):
 		}
-		if backoff *= 2; backoff > 60*time.Second {
-			backoff = 60 * time.Second
-		}
 	}
 }
 
-func (a *App) relaySession(ctx context.Context, cfg relayConfig) error {
+func (a *App) relaySession(ctx context.Context, cfg relayConfig) (time.Duration, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	ws, _, err := websocket.Dial(dialCtx, cfg.wsURL, &websocket.DialOptions{
 		HTTPHeader: http.Header{
@@ -125,25 +131,26 @@ func (a *App) relaySession(ctx context.Context, cfg relayConfig) error {
 	})
 	cancel()
 	if err != nil {
-		return err
+		return 0, err
 	}
+	connectedAt := time.Now()
 	defer ws.Close(websocket.StatusNormalClosure, "")
+	ctx, endSession := context.WithCancel(ctx)
+	defer endSession()
 	ws.SetReadLimit(16 << 20)
 	emit("RELAY_CONNECTED=%s", cfg.publicBase())
 	log.Printf("[relay] connected, public base %s", cfg.publicBase())
 
 	sess := &relaySession{app: a, cfg: cfg, ws: ws, cancels: map[string]context.CancelFunc{}}
-	pingCtx, pingCancel := context.WithCancel(ctx)
-	defer pingCancel()
 	go func() {
 		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
 		for {
 			select {
-			case <-pingCtx.Done():
+			case <-ctx.Done():
 				return
 			case <-t.C:
-				pctx, c := context.WithTimeout(pingCtx, 10*time.Second)
+				pctx, c := context.WithTimeout(ctx, 10*time.Second)
 				err := ws.Ping(pctx)
 				c()
 				if err != nil {
@@ -156,8 +163,7 @@ func (a *App) relaySession(ctx context.Context, cfg relayConfig) error {
 	for {
 		_, data, err := ws.Read(ctx)
 		if err != nil {
-			sess.cancelAll()
-			return err
+			return time.Since(connectedAt), err
 		}
 		var env relayEnvelope
 		if json.Unmarshal(data, &env) != nil {
@@ -165,7 +171,9 @@ func (a *App) relaySession(ctx context.Context, cfg relayConfig) error {
 		}
 		switch env.Type {
 		case "req":
-			go sess.serve(ctx, env)
+			if reqCtx, finish := sess.register(ctx, env.ID); finish != nil {
+				go sess.serve(ctx, reqCtx, finish, env)
+			}
 		case "cancel":
 			sess.cancel(env.ID)
 		}
@@ -182,13 +190,21 @@ type relaySession struct {
 }
 
 func (s *relaySession) send(ctx context.Context, env relayEnvelope) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	data, err := json.Marshal(env)
 	if err != nil {
 		return err
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Once a frame starts, finish it even if the caller cancels. A canceled
+	// websocket write closes the shared socket for every other request.
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	return s.ws.Write(wctx, websocket.MessageText, data)
 }
@@ -202,11 +218,20 @@ func (s *relaySession) cancel(id string) {
 	}
 }
 
-func (s *relaySession) cancelAll() {
+// Register before reading another frame so an immediate cancel cannot be lost.
+func (s *relaySession) register(parent context.Context, id string) (context.Context, func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, c := range s.cancels {
-		c()
+	if s.cancels[id] != nil {
+		return nil, nil
+	}
+	ctx, cancel := context.WithCancel(parent)
+	s.cancels[id] = cancel
+	return ctx, func() {
+		cancel()
+		s.mu.Lock()
+		delete(s.cancels, id)
+		s.mu.Unlock()
 	}
 }
 
@@ -257,17 +282,11 @@ func (w *relayResponseWriter) Flush() {
 	}
 }
 
-func (s *relaySession) serve(parent context.Context, env relayEnvelope) {
-	ctx, cancel := context.WithCancel(parent)
-	s.mu.Lock()
-	s.cancels[env.ID] = cancel
-	s.mu.Unlock()
-	defer func() {
-		cancel()
-		s.mu.Lock()
-		delete(s.cancels, env.ID)
-		s.mu.Unlock()
-	}()
+func (s *relaySession) serve(parent, ctx context.Context, finish func(), env relayEnvelope) {
+	defer finish()
+	if ctx.Err() != nil {
+		return
+	}
 
 	body, err := base64.StdEncoding.DecodeString(env.Body)
 	if err != nil {
@@ -302,6 +321,9 @@ func (s *relaySession) serve(parent context.Context, env relayEnvelope) {
 	req = req.WithContext(context.WithValue(ctx, relayBaseKey{}, s.cfg.publicBase()))
 
 	rw := &relayResponseWriter{sess: s, ctx: ctx, id: env.ID, header: http.Header{}}
+	if ctx.Err() != nil {
+		return
+	}
 	s.app.ServeHTTP(rw, req)
 	if !rw.wrote {
 		rw.WriteHeader(http.StatusOK)

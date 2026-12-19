@@ -44,6 +44,7 @@ final class TsSupervisor {
     void startTsFunnelSupervisor() {
         Thread t = new Thread(() -> {
             while (svc.running) {
+                Process proc = null;
                 BridgeState.update(bs -> bs.funnelReady = false);
                 try {
                     File bin = new File(svc.getApplicationInfo().nativeLibraryDir, "libtsfunnel.so");
@@ -112,12 +113,15 @@ final class TsSupervisor {
                     });
                     svc.updateStatus(svc.getString(R.string.status_starting_hostname, hostname));
                     Log.i(TAG, "Launching " + bin.getAbsolutePath() + " hostname=" + hostname + " mode=" + mode);
-                    Process proc = pb.start();
+                    if (!svc.running) break;
+                    proc = pb.start();
                     tsProcess = proc;
+                    // Destruction can race a blocking start before publication.
+                    if (!svc.running) break;
 
                     try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
                         String line;
-                        while ((line = br.readLine()) != null) {
+                        while ((line = br.readLine()) != null && svc.running) {
                             // The log repeats text that remote callers choose,
                             // so only tagged lines can change any state.
                             if (line.startsWith(EVENT_PREFIX)) {
@@ -129,7 +133,9 @@ final class TsSupervisor {
                             }
                         }
                     }
+                    if (!svc.running) break;
                     int code = proc.waitFor();
+                    if (!svc.running) break;
                     BridgeState.update(bs -> {
                         bs.funnelReady = false;
                         bs.certProvisioning = false;
@@ -138,9 +144,15 @@ final class TsSupervisor {
                     });
                     svc.updateStatus(svc.getString(R.string.status_ts_stopped, code));
                 } catch (Exception e) {
+                    if (!svc.running) break;
                     BridgeState.update(bs -> bs.funnelReady = false);
                     Log.e(TAG, "tsfunnel supervisor error", e);
                     svc.updateStatus(svc.getString(R.string.status_supervisor_error, e.getMessage()));
+                } finally {
+                    if (proc != null) {
+                        if (tsProcess == proc) tsProcess = null;
+                        try { proc.destroy(); } catch (Exception ignored) {}
+                    }
                 }
                 // Fast relaunch: child death is the common funnel drop.
                 BridgeService.sleepMs(500);

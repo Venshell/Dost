@@ -161,8 +161,10 @@ final class FloatingUi {
 
     /** Icon files changed (settings pick or agent upload): reload at once. */
     void reloadIcon() {
-        shownIconKey = "";
-        ui.post(this::refreshBall);
+        ui.post(() -> {
+            shownIconKey = "";
+            refreshBall();
+        });
     }
 
     /** Ball prefs flipped in settings: show/hide and gaze on/off at once. */
@@ -735,16 +737,17 @@ final class FloatingUi {
         // surprised/sleeping/powering-down art shows in those states too.
         File file = BallIconStore.resolve(BallIconStore.dir(service),
                 Prefs.ballIconManual(service), Prefs.ballIconName(service),
-                BallState.name(ballState()));
+                IconPreview.forDisplay(BallState.name(ballState())));
         String key = file == null ? "none"
                 : file.getName() + ":" + file.lastModified() + ":" + file.length();
+        // Keep the previous decode outcome, including the built-in fallback.
+        if (key.equals(shownIconKey)) return;
+        shownIconKey = key;
         // Fallback layer 3 is the built-in expression ball, not a static dot.
         if (ballFace != null) {
             ballFace.setVisibility(file == null ? View.VISIBLE : View.GONE);
         }
         ballIcon.setVisibility(file == null ? View.GONE : View.VISIBLE);
-        if (key.equals(shownIconKey)) return;
-        shownIconKey = key;
         if (file == null) {
             return;
         }
@@ -781,6 +784,7 @@ final class FloatingUi {
                 ((AnimatedImageDrawable) d).start();
             }
         } catch (Exception e) {
+            ballIcon.setImageDrawable(null);
             if (ballFace != null) ballFace.setVisibility(View.VISIBLE);
             ballIcon.setVisibility(View.GONE);
         }
@@ -888,6 +892,10 @@ final class FloatingUi {
         void setExpression(int newState, String newShape, int newColor, int newEyeColor) {
             if (state != newState) {
                 state = newState;
+                blinkQueue.clear();
+                blinkVel = 0f;
+                blinkTarget = lidTarget();
+                winkAt = Long.MIN_VALUE / 2;
                 entryPending = true;
                 stateAt = System.currentTimeMillis();
                 winkUntil = stateAt + 3000 + (long) (Math.random() * 5000);
@@ -1926,6 +1934,7 @@ final class FloatingUi {
      */
     void showApprovalCard(ApprovalGate.Request req, java.util.function.Consumer<String> done) {
         ui.post(() -> {
+            if (req.cancelled) return;
           try {
             LinearLayout card = new LinearLayout(service);
             card.setOrientation(LinearLayout.VERTICAL);
@@ -2106,6 +2115,7 @@ final class FloatingUi {
             approve.setOnTouchListener(touchMark);
             card.setTranslationY(dp(240));
             try {
+                if (req.cancelled) return;
                 wm.addView(card, lp);
                 req.shownAtMs = System.currentTimeMillis();
                 card.animate().translationY(0).setDuration(220).start();

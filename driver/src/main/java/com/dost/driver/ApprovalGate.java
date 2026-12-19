@@ -64,6 +64,7 @@ final class ApprovalGate {
         volatile String toolName;
         volatile String targetPackage;
         volatile Runnable dismissUi;
+        volatile boolean cancelled;
         /** Set by the UI on first touch: user is considering, stop the clock. */
         volatile boolean touched;
         /** M2: every card touch, for the policy 60s-deadline reset. */

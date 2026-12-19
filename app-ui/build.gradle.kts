@@ -21,6 +21,7 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(project(":core-contract"))
     // Compose BOM compatible with Kotlin 2.2 / AGP 8.11.
     val composeBom = platform("androidx.compose:compose-bom:2025.06.01")

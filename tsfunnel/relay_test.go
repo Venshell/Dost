@@ -13,6 +13,43 @@ import (
 	"github.com/coder/websocket"
 )
 
+func TestRelayCancellationBeforeDispatch(t *testing.T) {
+	session, disconnect := context.WithCancel(context.Background())
+	defer disconnect()
+	s := &relaySession{cancels: map[string]context.CancelFunc{}}
+	req, finish := s.register(session, "a")
+	if _, other := s.register(session, "a"); other != nil {
+		t.Fatal("duplicate request replaced pending caller")
+	}
+	s.cancel("a")
+	if req.Err() == nil {
+		t.Fatal("lost immediate cancel")
+	}
+	s.serve(session, req, finish, relayEnvelope{ID: "a"})
+	req, finish = s.register(session, "a")
+	disconnect()
+	if req.Err() == nil {
+		t.Fatal("lost disconnect")
+	}
+	s.serve(session, req, finish, relayEnvelope{ID: "a"})
+	if len(s.cancels) != 0 {
+		t.Fatal("leaked registration")
+	}
+}
+
+func TestRelayRetryDelay(t *testing.T) {
+	var delay time.Duration
+	for _, seconds := range []time.Duration{2, 4, 8, 16, 32, 60, 60} {
+		delay = relayRetryDelay(delay, time.Second)
+		if delay != seconds*time.Second {
+			t.Fatalf("unexpected retry delay %v", delay)
+		}
+	}
+	if relayRetryDelay(delay, time.Minute) != 2*time.Second {
+		t.Fatal("stable connection did not reset retry delay")
+	}
+}
+
 // Fake relay: accepts the phone socket, then pushes one agent request and
 // collects the streamed response envelopes.
 func TestRelayRoundTrip(t *testing.T) {
@@ -76,7 +113,7 @@ func TestRelayRoundTrip(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	go func() { _ = app.relaySession(ctx, cfg) }()
+	go func() { _, _ = app.relaySession(ctx, cfg) }()
 	select {
 	case auth := <-gotAuth:
 		if auth != "Bearer test-device-key-0123456789|dev123" {

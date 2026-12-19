@@ -36,7 +36,17 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-private enum class HeroState { NOT_CONNECTED, IDLE, CONNECTED, RUNNING, PAUSED, ESTOP }
+internal enum class HeroState { NOT_CONNECTED, IDLE, CONNECTED, RUNNING, PAUSED, ESTOP }
+
+internal fun DostUiState.heroState(): HeroState = when {
+    estopLocked -> HeroState.ESTOP
+    paused -> HeroState.PAUSED
+    virtualRunning -> HeroState.RUNNING
+    // A past call can outlive every paired client. A count of -1 is unknown.
+    clientCount > 0 -> HeroState.CONNECTED
+    mcpUrl.isBlank() && hostname.isBlank() -> HeroState.NOT_CONNECTED
+    else -> HeroState.IDLE
+}
 
 /**
  * Overview in the LSPosed shape (m3.19): one big status card, one info
@@ -52,18 +62,7 @@ fun HomeScreen(
     onOpenSensitive: () -> Unit,
     onOpenActivityLog: () -> Unit,
 ) {
-    // Real connection state: a paired client holding a token (reported by
-    // tsfunnel) or an agent tool call this process. The configured node
-    // name alone says nothing — it is set before anyone pairs.
-    val agentConnected = state.clientCount > 0 || state.lastAgentCallAtMs > 0
-    val hero = when {
-        state.estopLocked -> HeroState.ESTOP
-        state.paused -> HeroState.PAUSED
-        state.virtualRunning -> HeroState.RUNNING
-        agentConnected -> HeroState.CONNECTED
-        state.mcpUrl.isBlank() && state.hostname.isBlank() -> HeroState.NOT_CONNECTED
-        else -> HeroState.IDLE
-    }
+    val hero = state.heroState()
     Column(
         Modifier
             .fillMaxSize()
@@ -114,7 +113,7 @@ private fun StatusCard(
     val body = if (hero == HeroState.ESTOP) {
         stringResource(R.string.ui_estop_body)
     } else if (hero == HeroState.CONNECTED) {
-        state.clientNames.ifBlank { state.lastAgentName }
+        state.clientNames
     } else {
         ""
     }

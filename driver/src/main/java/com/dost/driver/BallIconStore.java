@@ -91,12 +91,27 @@ final class BallIconStore {
 
     /** Agent art for previews: the resting look, not the working one. */
     static File agentPreviewFile(Context ctx) {
-        File dir = dir(ctx);
-        for (String state : new String[] {"default", "idle", "working"}) {
-            File f = agentFile(dir, state);
-            if (f != null) return f;
+        return resolve(dir(ctx), false, "", "idle");
+    }
+
+    /** Publish only a fully written file. Serialize changes of format for a slot. */
+    static synchronized void replaceIcon(File dir, String slot, String ext, byte[] bytes)
+            throws IOException {
+        File tmp = File.createTempFile("icon-", ".tmp", dir);
+        try {
+            try (FileOutputStream stream = new FileOutputStream(tmp)) {
+                stream.write(bytes);
+                stream.getFD().sync();
+            }
+            java.nio.file.Files.move(tmp.toPath(), new File(dir, slot + "." + ext).toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            for (String old : EXTENSIONS) {
+                if (!old.equals(ext)) new File(dir, slot + "." + old).delete();
+            }
+        } finally {
+            tmp.delete();
         }
-        return null;
     }
 
     /**
@@ -160,21 +175,7 @@ final class BallIconStore {
             File dir = dir(ctx);
             if (!dir.isDirectory() && !dir.mkdirs()) return false;
             String name = "manual." + ext;
-            // Write-then-rename: a crash mid-copy never leaves a torn
-            // image under the live name.
-            File tmp = new File(dir, name + ".tmp");
-            try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                fos.write(bytes);
-                fos.getFD().sync();
-            }
-            File out = new File(dir, name);
-            if (!tmp.renameTo(out)) {
-                tmp.delete();
-                return false;
-            }
-            for (String old : EXTENSIONS) {
-                if (!old.equals(ext)) new File(dir, "manual." + old).delete();
-            }
+            replaceIcon(dir, "manual", ext, bytes);
             Prefs.setBallIconName(ctx, name);
             Prefs.setBallIconManual(ctx, true);
             PhoneAccessibilityService.reloadFloatingIcon();
@@ -215,7 +216,7 @@ final class BallIconStore {
     }
 
     /** Header-only decode: rejects corrupt files and absurd dimensions. */
-    private static boolean boundsSane(byte[] bytes) {
+    static boolean boundsSane(byte[] bytes) {
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
